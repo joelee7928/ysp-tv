@@ -141,13 +141,3 @@ $BT/apksigner.bat sign --ks ysp-release.jks --ks-pass pass:ysp2026tv \
 `android/ysp-release.jks`，别名 `ysp`，口令 `ysp2026tv`，有效期 10000 天。
 **丢了就无法覆盖安装升级，只能卸载重装（会清掉本地数据）。**
 
----
-
-## 自更新发布流程
-
-App 通过 GitHub Release 实现整包自更新（仓库：`joelee7928/ysp-tv`）。发新版步骤：
-
-1. 改代码后，把 `android/app/build.gradle` 里的 `versionCode` 和 `versionName` 升上去（如 `1.7.0`）
-2. 重新打包 APK，命名保持 `YSP-TV-v1.7.0.apk` 格式
-3. 在 GitHub 上新建 Release，tag 填 `v1.7.0`，上传新 APK
-4. 老版本用户启动 App 时会自动检测到新版，提示下载安装
