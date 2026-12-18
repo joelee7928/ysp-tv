@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
+  video{position:fixed;left:0;top:0;width:100vw;height:100vh;object-fit:contain;background:#000;}
+</style>
+<script src="hls.min.js"></script>
+</head>
+<body>
+<video id="v" autoplay playsinline webkit-playsinline muted></video>
+<script>
+(function () {
+    'use strict';
+    var video = document.getElementById('v');
+    var hls = null;
+    var S = { playing: false, retry: 0, url: '' };
+
+    function report(extra) {
+        try {
+            if (window.AndroidTV && typeof window.AndroidTV.onState === 'function') {
+                var o = {
+                    playing: !!S.playing,
+                    switching: false,
+                    now: '',
+                    readyState: video.readyState,
+                    hasSrc: !!video.src || !!video.currentSrc
+                };
+                if (extra) for (var k in extra) o[k] = extra[k];
+                window.AndroidTV.onState(JSON.stringify(o));
+            }
+        } catch (e) {}
+    }
+
+    function cleanup() {
+        S.playing = false;
+        if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
+        try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {}
+    }
+
+    function play(url) {
+        if (!url) return;
+        S.url = url;
+        cleanup();
+        report({ phase: 'start' });
+
+        if (!window.Hls || !window.Hls.isSupported()) {
+            // 老内核没有 MSE：退回直挂 src（部分设备原生支持 HLS）
+            video.src = url;
+            video.play().catch(function () {});
+            return;
+        }
+
+        hls = new Hls({
+            maxBufferLength: 30,
+            manifestLoadingTimeOut: 12000,
+            manifestLoadingMaxRetry: 3,
+            fragLoadingTimeOut: 20000,
+            fragLoadingMaxRetry: 6
+        });
+        hls.on(Hls.Events.MANIFEST_PARSED, function () {
+            video.play().catch(function () {
+                // 部分内核需要一次手势/命令，由原生层补发 play()
+                try { video.play(); } catch (e2) {}
+            });
+        });
+        hls.on(Hls.Events.ERROR, function (evt, data) {
+            if (!data || !data.fatal) return;
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR && S.retry < 4) {
+                S.retry++;
+                setTimeout(function () { try { hls.startLoad(); } catch (e) {} }, 1200);
+            } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && S.retry < 4) {
+                S.retry++;
+                try { hls.recoverMediaError(); } catch (e) {}
+            } else {
+                report({ phase: 'fatal', error: String(data.details || '') });
+            }
+        });
+        hls.loadSource(url);
+        hls.attachMedia(video);
+    }
+
+    video.addEventListener('playing', function () {
+        S.playing = true; S.retry = 0; report();
+    });
+    video.addEventListener('waiting', function () { S.playing = false; report(); });
+    video.addEventListener('pause', function () { S.playing = false; report(); });
+    video.addEventListener('ended', function () { S.playing = false; report(); });
+    video.addEventListener('error', function () { S.playing = false; report(); });
+
+    window.YSPPLAY = { play: play, stop: cleanup };
+    report({ phase: 'ready' });
+})();
+</script>
+</body>
+</html>

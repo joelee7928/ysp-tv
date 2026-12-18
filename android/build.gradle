@@ -1,0 +1,23 @@
+// 顶层构建文件
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.13.0'
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+tasks.register('clean') {
+    doLast {
+        delete rootProject.layout.buildDirectory
+    }
+}

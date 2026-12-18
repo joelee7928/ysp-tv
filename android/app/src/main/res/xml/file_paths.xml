@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- App 自更新下载的 APK 放在应用缓存 cache/update 下 -->
+    <cache-path name="update" path="update/" />
+    <external-cache-path name="external_update" path="update/" />
+</paths>

@@ -1,0 +1,75 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.ysp.tv'
+    compileSdk 36
+
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        applicationId "com.ysp.tv"
+        minSdk 24
+        // 刻意停在 28：Android 10 起对 targetSdk>=29 的应用收紧了 SELinux
+        // （untrusted_app 域不再放行 execmem），而 nodejs-mobile 的 V8 JIT
+        // 必须匿名映射可执行内存，targetSdk>=29 时启动即 SIGSEGV——这就是
+        // 「点开内置服务就闪退」的根因。targetSdk 28 走旧域，允许 execmem。
+        // 对本 App 无副作用：没用到 scoped storage / 前台服务 / 通知渠道。
+        targetSdk 28
+        versionCode 9
+        versionName "1.6.0"
+
+        ndk {
+            // 真机电视/手机都是 ARM；x86_64 仅模拟器用，砍掉省 50MB 包体
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+        externalNativeBuild {
+            cmake {
+                // nodejs-bridge 用到 STL（std::map 等），跟随 c++_shared 打包
+                arguments '-DANDROID_STL=c++_shared'
+                cppFlags '-std=c++17'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    // JNI 桥源码 + 预编译 libnode.so
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.31.5'
+        }
+    }
+
+    sourceSets {
+        // libnode.so 同时从 jniLibs 通道兜底打包（防止 CMake IMPORTED 目标不入包）
+        main.jniLibs.srcDirs += ['src/main/libnode/bin']
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packagingOptions {
+        resources.excludes += ['META-INF/*']
+        // libnode.so 可能同时来自 jniLibs 与 CMake 输出，取其一
+        pickFirsts += ['lib/*/libnode.so']
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // 仅引入 androidx.core 的 FileProvider：App 自更新时把 APK 以 content:// 交给系统安装器。
+    // 这是 Google 官方库、非第三方，除 FileProvider 外不用它的任何能力。
+    implementation 'androidx.core:core:1.13.1'
+}

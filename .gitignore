@@ -1,0 +1,31 @@
+# ===== 构建产物 =====
+.gradle/
+build/
+android/build/
+android/app/build/
+android/.gradle/
+*.apk
+*.idsig
+*.aab
+
+# ===== 本机配置（含 SDK 路径，不可入库）=====
+local.properties
+
+# ===== 签名密钥（绝对不可公开）=====
+*.jks
+*.keystore
+
+# ===== 无用 ABI（build.gradle 已 abiFilters 排除 x86_64，不参与打包）=====
+android/app/src/main/libnode/bin/x86_64/
+
+# ===== 系统 / IDE =====
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+*.log
+
+# ===== 其它 =====
+.ipynb_checkpoints/
