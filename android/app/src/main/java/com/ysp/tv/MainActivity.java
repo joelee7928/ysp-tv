@@ -1119,7 +1119,18 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // —— 操作行 3：检查服务更新 ——
+        // —— 操作行 3：打开管理后台（本机浏览内置服务的 /admin）——
+        TextView rowAdmin = new TextView(this);
+        rowAdmin.setText("打开内置服务管理后台");
+        rowAdmin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        rowAdmin.setTextColor(0xFF7CD4FF);
+        rowAdmin.setPadding(0, 0, 0, (int) (16 * d));
+        rowAdmin.setClickable(true);
+        box.addView(rowAdmin, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // —— 操作行 4：检查服务更新 ——
         TextView rowUpd = new TextView(this);
         rowUpd.setText("检查内置服务更新");
         rowUpd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
@@ -1130,7 +1141,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // —— 操作行 4：检查应用更新 ——
+        // —— 操作行 5：检查应用更新 ——
         TextView rowAppUpd = new TextView(this);
         rowAppUpd.setText("检查应用更新（下载新 APK）");
         rowAppUpd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
@@ -1209,6 +1220,12 @@ public class MainActivity extends Activity {
                 showServerEditor();
             }
         });
+        rowAdmin.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog.dismiss();
+                openAdmin();
+            }
+        });
         rowUpd.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
@@ -1257,6 +1274,66 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         return null;
+    }
+
+    /**
+     * 用系统浏览器打开内置 iptv 服务的管理后台（本机 127.0.0.1:1905/admin）。
+     *
+     * <p>不复用主 WebView：主 WebView 被央视频播放页占用，复用会破坏正在进行的播放。
+     * 系统浏览器打开独立网页，用户在里面配置完返回即可，主界面播放不受影响。
+     * 服务未开启（端口没监听）时会先提示，避免打开一个空白页。
+     */
+    private void openAdmin() {
+        String base = IptvSource.server(this);
+        final String adminUrl;
+        if (base == null || base.trim().isEmpty()
+                || base.equals(IptvSource.LOCAL_SERVER)) {
+            adminUrl = IptvSource.LOCAL_SERVER + "/admin";
+        } else {
+            adminUrl = base.replaceAll("/+$", "") + "/admin";
+        }
+        // 快速探活：连不上就提示用户先开启内置服务，别让他对着浏览器空白页发呆
+        new Thread(new Runnable() {
+            @Override public void run() {
+                boolean reachable = false;
+                try {
+                    java.net.HttpURLConnection c =
+                            (java.net.HttpURLConnection) new java.net.URL(
+                                    IptvSource.server(MainActivity.this).equals(
+                                            IptvSource.LOCAL_SERVER)
+                                            ? IptvSource.LOCAL_SERVER + "/"
+                                            : IptvSource.server(MainActivity.this) + "/")
+                                    .openConnection();
+                    c.setConnectTimeout(2000);
+                    c.setReadTimeout(2000);
+                    c.getResponseCode();
+                    reachable = true;
+                    c.disconnect();
+                } catch (Throwable ignored) {
+                }
+                final boolean freach = reachable;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing()) return;
+                        if (!freach && IptvSource.isLocal(MainActivity.this)) {
+                            Toast.makeText(MainActivity.this,
+                                    "内置直播源服务尚未就绪，请先开启服务并等待加载完成",
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        try {
+                            Intent i = new Intent(Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(adminUrl));
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(i);
+                        } catch (Throwable t) {
+                            Toast.makeText(MainActivity.this,
+                                    "没有可用的浏览器，无法打开管理后台", Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+            }
+        }, "ysp-admin").start();
     }
 
     /** 手动指定 iptv 服务器地址（局域网 NAS / 其它设备）。 */

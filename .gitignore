@@ -29,3 +29,7 @@ captures/
 
 # ===== 其它 =====
 .ipynb_checkpoints/
+
+# ===== 升级临时目录（iptv 源码解压 + 冒烟测试）=====
+.iptv-upgrade/
+.tmpcheck/
