@@ -3,8 +3,8 @@
 把央视频网页直播页（`https://www.yangshipin.cn/tv/home`）封装成的 Android 电视 / 手机直播 App。
 纯 WebView 壳 + 原生交互，内置 Node.js 聚合直播源服务，装上即看。
 
-- **APK**：`YSP-TV-v1.7.0.apk`（已签名，约 142 MB）
-- **包名**：`com.ysp.tv`　**版本**：1.7.0　**minSdk** 24（Android 7.0+）
+- **APK**：到 [Releases](https://github.com/joelee7928/ysp-tv/releases) 下载最新版（arm64 适用于绝大多数手机 / 电视盒子，arm32 适用于老旧 32 位设备）
+- **包名**：`com.ysp.tv`　**系统要求**：Android 7.0+
 - **双端**：电视（遥控器）与手机 / 平板（触屏）同一包可用
 - **内置直播源**：iptv 聚合服务（akiralereal/iptv）随 App 本机运行，无需电脑 / NAS 常开
 
@@ -34,7 +34,7 @@
    - U 盘拷入电视，用文件管理器打开 APK 安装
    - 电视装「悟空遥控器 / 当贝市场」类工具，从电脑推送安装
    - 手机直接把 APK 传到手机安装（竖屏自动转横屏，音量键调系统音量）
-   - 局域网命令（电视已开 ADB）：`adb connect <电视IP>:5555 && adb install -r YSP-TV-v1.7.0.apk`
+   - 局域网命令（电视已开 ADB）：`adb connect <电视IP>:5555 && adb install -r <下载的APK文件>`
 3. 首次打开如弹出内核版本提示，点「仍然继续」即可
 
 ### 遥控器操作（电视）
