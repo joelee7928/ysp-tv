@@ -169,13 +169,16 @@ public final class CrashGuard {
                     try {
                         java.io.InputStream in = e.getTraceInputStream();
                         if (in != null) {
-                            byte[] buf = new byte[3000];
-                            int n = in.read(buf);
+                            java.io.ByteArrayOutputStream bos =
+                                    new java.io.ByteArrayOutputStream();
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = in.read(buf)) > 0 && bos.size() < 400000)
+                                bos.write(buf, 0, n);
                             in.close();
-                            if (n > 0) {
+                            if (bos.size() > 0) {
                                 sb.append("  —— 崩溃堆栈片段 ——\n  ")
-                                  .append(new String(buf, 0, n, "UTF-8")
-                                          .replace("\n", "\n  "))
+                                  .append(printableStrings(bos.toByteArray()))
                                   .append("\n");
                                 traceDone = true;
                             }
@@ -188,6 +191,36 @@ public final class CrashGuard {
         } catch (Throwable t) {
             return "查询退出记录失败：" + t;
         }
+    }
+
+    /** tombstone trace 是 protobuf 二进制，提取其中可打印字符串（含堆栈函数名）。 */
+    private static String printableStrings(byte[] data) {
+        StringBuilder out = new StringBuilder();
+        StringBuilder cur = new StringBuilder();
+        for (byte b : data) {
+            int c = b & 0xFF;
+            if (c >= 32 && c < 127) {
+                cur.append((char) c);
+            } else {
+                if (cur.length() >= 4) {
+                    String line = cur.toString();
+                    // 只留关键行：崩溃信号 + 我们自己的库/V8/libuv 帧
+                    if (line.contains("SIGSEGV") || line.contains("SEGV_")
+                            || line.contains("null pointer")
+                            || line.contains("libnode") || line.contains("nodejs-bridge")
+                            || line.contains("libc++") || line.contains("v8::")
+                            || line.contains("node::") || line.contains("uv_")
+                            || line.contains("ysp-") || line.contains("com.ysp")
+                            || line.contains("fault") || line.contains("Abort")) {
+                        out.append(line).append("\n  ");
+                    }
+                }
+                cur.setLength(0);
+                if (out.length() > 30000) break;
+            }
+        }
+        if (cur.length() >= 4) out.append(cur);
+        return out.toString();
     }
 
     private static String exitReasonText(int reason) {

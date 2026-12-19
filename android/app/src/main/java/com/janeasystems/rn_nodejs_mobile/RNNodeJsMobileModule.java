@@ -41,7 +41,7 @@ public class RNNodeJsMobileModule {
     }
 
     /** 启动 Node 运行时（阻塞直到 node 退出；调用方必须放在独立线程）。 */
-    public native Integer startNodeWithArguments(String[] arguments,
+    public native int startNodeWithArguments(String[] arguments,
                                                  String modulesPath,
                                                  boolean option_redirectOutputToLogcat);
 

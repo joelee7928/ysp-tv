@@ -21,9 +21,15 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 开机自启动 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 内置 Node 服务以前台服务运行，避免被厂商后台策略回收 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:allowBackup="true"
+        android:extractNativeLibs="true"
         android:banner="@drawable/app_banner"
         android:hardwareAccelerated="true"
         android:icon="@drawable/ic_launcher"
@@ -59,7 +65,8 @@
             android:name=".IptvNodeService"
             android:enabled="true"
             android:exported="false"
-            android:process=":iptv" />
+            android:process=":iptv"
+            android:foregroundServiceType="dataSync" />
 
         <!-- App 自更新：把下载的 APK 以 content:// 提供给系统安装器 -->
         <provider

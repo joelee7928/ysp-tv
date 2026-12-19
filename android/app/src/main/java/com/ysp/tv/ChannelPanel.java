@@ -46,14 +46,16 @@ public final class ChannelPanel extends FrameLayout {
         String nextProgramOf(int index);
     }
 
-    /** 页签：收藏 / 央视 / 卫视 / 全部 / 直播源。 */
+    /** 级联分组：一级 收藏 / 央视频网页直播 / 内置源；二级随一级变化。 */
     public static final int MODE_FAV = 0;
-    public static final int MODE_CCTV = 1;
-    public static final int MODE_SAT = 2;
+    public static final int MODE_YSP = 1;
+    public static final int MODE_EXT = 2;
     public static final int MODE_ALL = 3;
-    public static final int MODE_EXT = 4;
-    private static final int MODE_COUNT = 5;
-    private static final String[] MODE_LABELS = {"收藏", "央视", "卫视", "全部", "直播源"};
+    private static final int MODE_COUNT = 4;
+    private static final String[] MODE_LABELS = {"收藏", "央视频网页直播", "内置源", "全部"};
+    private int subMode = 0;
+    private final java.util.List<String> subLabels = new ArrayList<>();
+    private LinearLayout subTabsBox;
 
     private final List<Channel> channels;
     private final List<Row> rows = new ArrayList<>();
@@ -69,7 +71,7 @@ public final class ChannelPanel extends FrameLayout {
     private Callback callback;
     private ProgramProvider provider;
     private int selected;      // 全局频道下标
-    private int mode = MODE_ALL;
+    private int mode = MODE_YSP;
     private boolean opened;
     private Set<String> favPids;
     private String query = "";   // 搜索关键词（空 = 不筛选）
@@ -149,13 +151,12 @@ public final class ChannelPanel extends FrameLayout {
         });
         panel.addView(search);
 
-        // ---- 页签行 ----
+        // ---- 一级分组行 ----
         LinearLayout tabs = new LinearLayout(ctx);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setPadding((int) (20 * k), 0, (int) (20 * k), (int) (12 * k));
+        tabs.setPadding((int) (20 * k), 0, (int) (20 * k), (int) (8 * k));
         panel.addView(tabs, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
         for (int i = 0; i < MODE_COUNT; i++) {
             final int m = i;
             TextView t = new TextView(ctx);
@@ -166,13 +167,21 @@ public final class ChannelPanel extends FrameLayout {
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
             tlp.rightMargin = (int) (12 * k);
             t.setOnClickListener(new OnClickListener() {
-                @Override public void onClick(View v) {
-                    setMode(m, true);
-                }
+                @Override public void onClick(View v) { setMode(m, true); }
             });
             tabs.addView(t, tlp);
             tabViews[i] = t;
         }
+        // ---- 二级分组行（横向滚动）----
+        android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(ctx);
+        hsv.setHorizontalScrollBarEnabled(false);
+        subTabsBox = new LinearLayout(ctx);
+        subTabsBox.setOrientation(LinearLayout.HORIZONTAL);
+        subTabsBox.setPadding((int) (20 * k), 0, (int) (20 * k), (int) (12 * k));
+        hsv.addView(subTabsBox);
+        panel.addView(hsv, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        rebuildSubTabs();
 
         // 分隔线
         View line = new View(ctx);
@@ -212,6 +221,7 @@ public final class ChannelPanel extends FrameLayout {
     /** 外部直播源列表更新后重建全部行（频道清单由 MainActivity 原地更新）。 */
     public void reloadChannels() {
         rebuildRows(getContext());
+        rebuildSubTabs();
         applyStars();
         rebuildVisible();
         applyModeTabs();
@@ -380,7 +390,7 @@ public final class ChannelPanel extends FrameLayout {
         opened = true;
 
         // 默认页签：有收藏先展示收藏，否则展示全部
-        if (favPids != null && !favPids.isEmpty() && mode == MODE_ALL && firstOpen) {
+        if (favPids != null && !favPids.isEmpty() && mode == MODE_YSP && firstOpen) {
             setMode(MODE_FAV, false);
         } else {
             rebuildVisible();
@@ -418,6 +428,8 @@ public final class ChannelPanel extends FrameLayout {
     /** 切换分组页签。byUser = 是否来自用户操作（需要跳到该分组第一个台）。 */
     public void setMode(int m, boolean byUser) {
         mode = m;
+        subMode = 0;
+        rebuildSubTabs();
         rebuildVisible();
         applyModeTabs();
         if (!visible.isEmpty()) {
@@ -441,8 +453,55 @@ public final class ChannelPanel extends FrameLayout {
 
     /** 页签内 ◀▶ 切换。返回是否切换了。 */
     public boolean cycleMode(int dir) {
-        setMode(((mode + dir) % MODE_COUNT + MODE_COUNT) % MODE_COUNT, true);
+        if (subLabels.size() > 1) {
+            subMode = ((subMode + dir) % subLabels.size() + subLabels.size()) % subLabels.size();
+            rebuildSubTabs(); rebuildVisible();
+            if (!visible.isEmpty()) selected = visible.get(0);
+            applySelection(); scrollToSelected(true);
+        } else {
+            setMode(((mode + dir) % MODE_COUNT + MODE_COUNT) % MODE_COUNT, true);
+        }
         return true;
+    }
+
+    private void rebuildSubTabs() {
+        subLabels.clear();
+        if (mode == MODE_YSP) { subLabels.add("央视"); subLabels.add("卫视"); }
+        else if (mode == MODE_EXT) {
+            for (Channel c : channels) {
+                if (c.isExternal() && !c.group.isEmpty() && !subLabels.contains(c.group))
+                    subLabels.add(c.group);
+            }
+        }
+        if (subMode >= subLabels.size()) subMode = 0;
+        if (subTabsBox == null) return;
+        subTabsBox.removeAllViews();
+        Context ctx = getContext();
+        for (int i = 0; i < subLabels.size(); i++) {
+            final int m = i;
+            TextView t = new TextView(ctx);
+            t.setText(subLabels.get(i));
+            t.setGravity(Gravity.CENTER);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24 * k);
+            t.setPadding((int) (18 * k), (int) (8 * k), (int) (18 * k), (int) (8 * k));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+            tlp.rightMargin = (int) (10 * k);
+            boolean on = (i == subMode);
+            t.setTextColor(on ? 0xFFFFFFFF : 0xFF8A94A6);
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(on ? 0xFF2E7D5B : 0x22FFFFFF);
+            g.setCornerRadius(999);
+            t.setBackground(g);
+            t.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    subMode = m; rebuildSubTabs(); rebuildVisible();
+                    if (!visible.isEmpty()) selected = visible.get(0);
+                    applySelection(); scrollToSelected(true);
+                }
+            });
+            subTabsBox.addView(t, tlp);
+        }
+        subTabsBox.setVisibility(subLabels.isEmpty() ? GONE : VISIBLE);
     }
 
     private int nearestVisible(int idx) {
@@ -467,14 +526,12 @@ public final class ChannelPanel extends FrameLayout {
                 case MODE_FAV:
                     show = favPids != null && favPids.contains(c.pid);
                     break;
-                case MODE_CCTV:
-                    show = c.isCctv();
-                    break;
-                case MODE_SAT:
-                    show = !c.isCctv();
+                case MODE_YSP:
+                    show = !c.isExternal() && (subMode == 0 ? c.isCctv() : !c.isCctv());
                     break;
                 case MODE_EXT:
-                    show = c.isExternal();
+                    show = c.isExternal() && (subLabels.isEmpty()
+                            || c.group.equals(subLabels.get(Math.min(subMode, subLabels.size()-1))));
                     break;
                 default:
                     show = true;
@@ -491,7 +548,7 @@ public final class ChannelPanel extends FrameLayout {
     }
 
     private void applyModeTabs() {
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < MODE_COUNT; i++) {
             boolean on = (i == mode);
             TextView t = tabViews[i];
             t.setTextColor(on ? 0xFFFFFFFF : 0xFF8A94A6);

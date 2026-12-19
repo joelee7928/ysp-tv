@@ -86,14 +86,28 @@ public final class NodeRunner {
      * 同步执行整条启动链（供独立进程的 {@link IptvNodeService} 调用）。
      * 返回 null = 成功（Node 已在起跑，就绪要靠 HTTP 轮询）；否则为错误描述。
      */
+    static void bootLog(Context ctx, String msg) {
+        try {
+            FileOutputStream o = new FileOutputStream(
+                    new File(ctx.getFilesDir(), "node.log"), true);
+            o.write(("[boot] " + msg + "\n").getBytes("UTF-8"));
+            o.close();
+        } catch (Throwable ignored) {}
+    }
+
     public static String startSync(Context ctx) {
         final Context app = ctx.getApplicationContext();
-        if (started.getAndSet(true)) return null;
+        bootLog(app, "startSync pid=" + android.os.Process.myPid());
+        if (started.getAndSet(true)) { bootLog(app, "already started"); return null; }
         try {
+            bootLog(app, "extractIfNeeded begin");
             extractIfNeeded(app);
+            bootLog(app, "extractIfNeeded done, launchNode");
             launchNode(app);
+            bootLog(app, "launchNode returned");
             return null;
         } catch (Throwable t) {
+            bootLog(app, "startSync failed: " + t);
             Log.e(TAG, "node start failed", t);
             started.set(false);
             return String.valueOf(t);
@@ -242,15 +256,28 @@ public final class NodeRunner {
                     // bootstrap.mjs 先设 mdataDir/process.chdir，再动态 import app.js
                     String[] args = {
                             "node",
+                            // --jitless：关掉 V8 JIT。JIT 需要匿名可执行内存
+                            // (execmem)，Android 16/17 与部分厂商 ROM(vivo 等)
+                            // 即使 targetSdk 28 也不再放行，进程会被 SELinux
+                            // 直接杀掉，表现为「内置服务启动不了」。iptv 服务
+                            // 是 I/O 型负载，无 JIT 性能足够。
+//                            "--jitless",
                             // 电视盒子内存有限，给服务端进程设个堆上限
                             "--max-old-space-size=384",
                             new File(code, "bootstrap.mjs").getAbsolutePath(),
                             "--data-dir", data.getAbsolutePath(),
                     };
                     String modulesPath = new File(code, "node_modules").getAbsolutePath();
-                    Integer rc = mod.startNodeWithArguments(args, modulesPath, true);
+                    try {
+                        android.system.Os.setenv("YSP_NODE_LOG",
+                                new File(app.getFilesDir(), "node.log").getAbsolutePath(), true);
+                    } catch (Throwable ignored) {}
+                    bootLog(app, "calling startNodeWithArguments");
+                    int rc = mod.startNodeWithArguments(args, modulesPath, true);
+                    bootLog(app, "node exited rc=" + rc);
                     Log.w(TAG, "node exited with " + rc);
                 } catch (Throwable t) {
+                    bootLog(app, "node crash: " + t);
                     Log.e(TAG, "node crash", t);
                 }
             }

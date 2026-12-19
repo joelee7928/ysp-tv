@@ -4,6 +4,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <android/log.h>
+#include <cstdio>
 
 #include "node.h"
 #include "rn-bridge.h"
@@ -88,15 +89,27 @@ pthread_t thread_stdout;
 pthread_t thread_stderr;
 const char *ADBTAG = "NODEJS-MOBILE";
 
+// 同时把 Node 输出追加到 $YSP_NODE_LOG 文件，App 设置页可查看（无 adb 时定位卡死）
+static pthread_mutex_t log_mutex = PTHREAD_MUTEX_INITIALIZER;
+static void append_log_file(const char* buf, ssize_t len) {
+    const char* path = getenv("YSP_NODE_LOG");
+    if (!path || len <= 0) return;
+    pthread_mutex_lock(&log_mutex);
+    FILE* f = fopen(path, "a");
+    if (f) { fwrite(buf, 1, len, f); fputc('\n', f); fclose(f); }
+    pthread_mutex_unlock(&log_mutex);
+}
+
 void *thread_stderr_func(void*) {
     ssize_t redirect_size;
     char buf[2048];
     while((redirect_size = read(pipe_stderr[0], buf, sizeof buf - 1)) > 0) {
         //__android_log will add a new line anyway.
-        if(buf[redirect_size - 1] == '\n')
+        if(redirect_size > 0 && buf[redirect_size - 1] == '\n')
             --redirect_size;
         buf[redirect_size] = 0;
         __android_log_write(ANDROID_LOG_ERROR, ADBTAG, buf);
+        append_log_file(buf, redirect_size);
     }
     return 0;
 }
@@ -106,10 +119,11 @@ void *thread_stdout_func(void*) {
     char buf[2048];
     while((redirect_size = read(pipe_stdout[0], buf, sizeof buf - 1)) > 0) {
         //__android_log will add a new line anyway.
-        if(buf[redirect_size - 1] == '\n')
+        if(redirect_size > 0 && buf[redirect_size - 1] == '\n')
             --redirect_size;
         buf[redirect_size] = 0;
         __android_log_write(ANDROID_LOG_INFO, ADBTAG, buf);
+        append_log_file(buf, redirect_size);
     }
     return 0;
 }
@@ -164,7 +178,7 @@ Java_com_janeasystems_rn_1nodejs_1mobile_RNNodeJsMobileModule_startNodeWithArgum
     char* args_buffer=(char*)calloc(c_arguments_size, sizeof(char));
 
     //argv to pass into node.
-    char* argv[argument_count];
+    char* argv[argument_count + 1];
 
     //To iterate through the expected start position of each argument in args_buffer.
     char* current_args_position=args_buffer;
@@ -183,6 +197,7 @@ Java_com_janeasystems_rn_1nodejs_1mobile_RNNodeJsMobileModule_startNodeWithArgum
         //Increment to the next argument's expected position.
         current_args_position += strlen(current_args_position)+1;
     }
+    argv[argument_count] = nullptr;
 
     rn_register_bridge_cb(&rcv_message);
 

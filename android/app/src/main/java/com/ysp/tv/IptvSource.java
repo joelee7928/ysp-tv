@@ -94,9 +94,8 @@ public final class IptvSource {
             @Override public void run() {
                 Result r = null;
                 String srv = cacheServer;
-                if (srv.isEmpty()) {
-                    r = new Result(false, "未配置直播源服务器地址");
-                } else {
+                if (srv.isEmpty()) srv = LOCAL_SERVER; // 空=默认本机内置服务
+                {
                     try {
                         String body = httpGet(playlistUrl(srv));
                         r = new Result(true, body);

@@ -80,6 +80,12 @@ public class MainActivity extends Activity {
     private static final long BACK_EXIT_MS = 2200L;
 
     private FrameLayout root;
+    private TextView clockView;
+    private TextView adjOsd;
+    private AlertDialog progressDialog;
+    private android.widget.ProgressBar progressBar;
+    private TextView progressText;
+    private boolean showBootProgress;
     private WebView web;
     private SwitchOverlay overlay;
     private ChannelPanel panel;
@@ -188,6 +194,21 @@ public class MainActivity extends Activity {
         dlp.topMargin = (int) (40 * k);
         dlp.rightMargin = (int) (40 * k);
         root.addView(digitOsd, dlp);
+
+        clockView = buildClock();
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        clp.topMargin = (int) (24 * k);
+        clp.rightMargin = (int) (36 * k);
+        root.addView(clockView, clp);
+        startClock();
+
+        adjOsd = buildDigitOsd();
+        FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER);
+        root.addView(adjOsd, alp);
 
         panel = new ChannelPanel(this, channels);
         root.addView(panel, new FrameLayout.LayoutParams(
@@ -476,6 +497,7 @@ public class MainActivity extends Activity {
                     } catch (Throwable ignored) {
                     }
                     if ("ok".equals(text)) {
+                        showProgress(40, "Node 已启动，等待服务监听…");
                         pollLocalReady(0);
                     } else {
                         BuiltinService.setEnabled(MainActivity.this, false);
@@ -521,6 +543,7 @@ public class MainActivity extends Activity {
                     @Override public void run() {
                         if (isFinishing()) return;
                         if (fup) {
+                            showProgress(70, "服务已监听，正在加载频道…");
                             iptv.refresh(iptvListener);
                         } else if (fn < READY_MAX_TRIES) {
                             ui.postDelayed(() -> pollLocalReady(fn + 1), 3000);
@@ -577,6 +600,7 @@ public class MainActivity extends Activity {
                 return;
             }
             emptyRetries = 0;
+            showProgress(100, "内置源就绪：" + list.size() + " 个频道");
             channels.clear();
             channels.addAll(Channel.all());
             channels.addAll(list);
@@ -1076,6 +1100,65 @@ public class MainActivity extends Activity {
      * 「当前地址」一行字却找不到任何可点的东西（v1.4.1 之前的实际踩坑）。
      * 这里改用自定义 View，保证每一项都可见、可点。
      */
+    private String heartbeatAge() {
+        try {
+            long t = Long.parseLong(readSmallFile("node-heartbeat.txt"));
+            long age = (System.currentTimeMillis() - t) / 1000;
+            return age + " 秒前" + (age > 15 ? "（进程可能被冻结/已死）" : "（进程活着）");
+        } catch (Throwable e) { return "（无）"; }
+    }
+
+    private String readSmallFile(String name) {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), name);
+            if (!f.exists()) return "（无记录）";
+            byte[] buf = new byte[(int) Math.min(f.length(), 4096)];
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            int n = in.read(buf); in.close();
+            return n > 0 ? new String(buf, 0, n, "UTF-8").trim() : "（空）";
+        } catch (Throwable t) { return "（读取失败）"; }
+    }
+
+    private void showNodeLog() {
+        String text;
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "node.log");
+            if (!f.exists() || f.length() == 0) {
+                text = "暂无日志。开启内置服务后，Node 的输出会记录在这里。";
+            } else {
+                long skip = Math.max(0, f.length() - 60000);
+                byte[] buf = new byte[(int) (f.length() - skip)];
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                long skipped = 0;
+                while (skipped < skip) skipped += in.skip(skip - skipped);
+                int off = 0, n;
+                while ((n = in.read(buf, off, buf.length - off)) > 0) off += n;
+                in.close();
+                text = new String(buf, 0, off, "UTF-8");
+            }
+        } catch (Throwable t) { text = "读取日志失败：" + t; }
+        text = text + "\n\n===== 系统退出记录 =====\n" + CrashGuard.lastExitInfo(this);
+        final String logText = text;
+        TextView tv = new TextView(this);
+        tv.setText(logText);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTextIsSelectable(true);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        tv.setPadding(pad, pad, pad, pad);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("内置服务日志")
+                .setView(sv)
+                .setPositiveButton("关闭", null)
+                .setNeutralButton("复制", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        copyToClipboard(logText);
+                    }
+                })
+                .show();
+    }
+
     private void showIptvSettings() {
         final boolean on = BuiltinService.enabled(this);
         final boolean compat = BuiltinService.runtimeCompatible();
@@ -1089,7 +1172,9 @@ public class MainActivity extends Activity {
         // 设备信息 + 当前地址（灰色小字）
         TextView info = new TextView(this);
         info.setText(BuiltinService.deviceReport(this)
-                + "\n当前地址：" + IptvSource.server(this));
+                + "\n当前地址：" + IptvSource.server(this)
+                + "\n前台服务：" + readSmallFile("node-fg.txt")
+                + "\n服务心跳：" + heartbeatAge());
         info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         info.setTextColor(0xFF8890A0);
         box.addView(info, new LinearLayout.LayoutParams(
@@ -1152,6 +1237,20 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
+        // —— 操作行 6：查看内置服务日志（Node 输出落盘，无 adb 时定位卡死）——
+        TextView rowLog = new TextView(this);
+        rowLog.setText("查看内置服务日志");
+        rowLog.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        rowLog.setTextColor(0xFF7CD4FF);
+        rowLog.setPadding(0, 0, 0, (int) (16 * d));
+        rowLog.setClickable(true);
+        box.addView(rowLog, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        rowLog.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showNodeLog(); }
+        });
+
         // —— 管理后台 + 局域网订阅（服务开启时才有意义）——
         final String lanIp = lanIp();
         TextView admin = new TextView(this);
@@ -1182,11 +1281,22 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
+        // 手机横屏高度小，设置内容必须能滚动，否则下半截被截断且滑不动
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(box, new android.widget.ScrollView.LayoutParams(
+                android.widget.ScrollView.LayoutParams.MATCH_PARENT,
+                android.widget.ScrollView.LayoutParams.WRAP_CONTENT));
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("直播源设置")
-                .setView(box)
+                .setView(scroll)
                 .setPositiveButton("完成", null)
                 .show();
+        if (dialog.getWindow() != null) {
+            int h = (int) (getResources().getDisplayMetrics().heightPixels * 0.92f);
+            dialog.getWindow().setLayout(
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT, h);
+        }
 
         rowToggle.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1201,6 +1311,8 @@ public class MainActivity extends Activity {
                 BuiltinService.setEnabled(MainActivity.this, !now);
                 dialog.dismiss();
                 if (!now) {
+                    showBootProgress = true;
+                    showProgress(5, "正在启动服务进程…");
                     Toast.makeText(MainActivity.this,
                             "已开启：正在后台解压并启动内置服务（3~4 分钟），"
                                     + "完成后「直播源」页签自动加载，期间不影响正常看内置 48 台",
@@ -1368,20 +1480,81 @@ public class MainActivity extends Activity {
     // 触屏手势（手机 / 平板）
     // ============================================================
 
+    private TextView buildClock() {
+        float k = getResources().getDisplayMetrics().heightPixels / 1080f;
+        TextView t = new TextView(this);
+        t.setTextColor(0xE6FFFFFF);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, 40 * k);
+        t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
+        t.setShadowLayer(6f, 0f, 2f, 0xAA000000);
+        return t;
+    }
+
+    private void startClock() {
+        final java.text.SimpleDateFormat fmt =
+                new java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA);
+        ui.post(new Runnable() {
+            @Override public void run() {
+                if (clockView != null)
+                    clockView.setText(fmt.format(new java.util.Date()));
+                ui.postDelayed(this, 1000);
+            }
+        });
+    }
+
+    private void showAdjOsd(String text) {
+        adjOsd.setText(text);
+        adjOsd.setVisibility(View.VISIBLE);
+        ui.removeCallbacks(hideAdj);
+        ui.postDelayed(hideAdj, 1200);
+    }
+
+    private final Runnable hideAdj = new Runnable() {
+        @Override public void run() { if (adjOsd != null) adjOsd.setVisibility(View.GONE); }
+    };
+
+    // 内置源启动进度条
+    private void showProgress(int pct, String stage) {
+        if (!showBootProgress) return;
+        if (progressDialog == null) {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            int pad = (int) (24 * getResources().getDisplayMetrics().density);
+            box.setPadding(pad, pad, pad, pad);
+            progressText = new TextView(this);
+            progressBar = new android.widget.ProgressBar(
+                    this, null, android.R.attr.progressBarStyleHorizontal);
+            progressBar.setMax(100);
+            box.addView(progressText);
+            box.addView(progressBar);
+            progressDialog = new AlertDialog.Builder(this)
+                    .setTitle("内置源服务启动中")
+                    .setView(box)
+                    .setCancelable(true)
+                    .setNegativeButton("后台继续", null)
+                    .show();
+        }
+        progressBar.setProgress(pct);
+        progressText.setText(stage + "  " + pct + "%");
+        if (pct >= 100) {
+            showBootProgress = false;
+            ui.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (progressDialog != null) { progressDialog.dismiss(); progressDialog = null; }
+                }
+            }, 800);
+        }
+    }
+
     private void setupGestures() {
         final GestureDetector gd = new GestureDetector(this,
                 new GestureDetector.SimpleOnGestureListener() {
 
             /** 单击（排除双击的第一下）：开/关频道列表；卡住状态时单击 = 重试。 */
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (stuck) {
-                    stuck = false;
-                    switchTo(currentIndex);
-                } else if (panel.isOpen()) {
-                    panel.close();
-                } else if (!overlay.isShowing()) {
-                    panel.open(currentIndex);
-                }
+                // 连接不上/重试界面下也能单击打开频道列表换台
+                if (panel.isOpen()) panel.close();
+                else panel.open(currentIndex);
                 return true;
             }
 
@@ -1398,7 +1571,7 @@ public class MainActivity extends Activity {
                 float dy = e2.getY() - e1.getY();
                 float min = getResources().getDisplayMetrics().heightPixels * 0.12f;
                 if (Math.abs(dy) > min && Math.abs(dy) > Math.abs(dx) * 1.3f) {
-                    if (panel.isOpen() || overlay.isShowing()) return false;
+                    if (panel.isOpen()) return false;
                     zap(dy < 0 ? +1 : -1);
                     return true;
                 }
@@ -1407,7 +1580,55 @@ public class MainActivity extends Activity {
         });
 
         touchLayer.setOnTouchListener(new View.OnTouchListener() {
+            private float startY, startVal;
+            private boolean adjusting;
             @Override public boolean onTouch(View v, MotionEvent ev) {
+                int w = v.getWidth(), h = v.getHeight();
+                switch (ev.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startY = ev.getY(); adjusting = false;
+                        if (ev.getX() < w / 2f) {
+                            float b = getWindow().getAttributes().screenBrightness;
+                            startVal = b < 0 ? 0.5f : b;
+                        } else {
+                            android.media.AudioManager am = (android.media.AudioManager)
+                                    getSystemService(Context.AUDIO_SERVICE);
+                            startVal = am.getStreamVolume(
+                                    android.media.AudioManager.STREAM_MUSIC);
+                        }
+                        break;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dy = startY - ev.getY();
+                        if (!adjusting && Math.abs(dy) > h * 0.06f
+                                && !panel.isOpen()) adjusting = true;
+                        if (adjusting) {
+                            float frac = dy / (h * 0.7f);
+                            if (ev.getX() < w / 2f) {
+                                float b = Math.max(0.02f, Math.min(1f, startVal + frac));
+                                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                                lp.screenBrightness = b;
+                                getWindow().setAttributes(lp);
+                                showAdjOsd("亮度 " + Math.round(b * 100) + "%");
+                            } else {
+                                android.media.AudioManager am = (android.media.AudioManager)
+                                        getSystemService(Context.AUDIO_SERVICE);
+                                int max = am.getStreamMaxVolume(
+                                        android.media.AudioManager.STREAM_MUSIC);
+                                int vol = Math.max(0, Math.min(max,
+                                        Math.round(startVal + frac * max)));
+                                am.setStreamVolume(
+                                        android.media.AudioManager.STREAM_MUSIC, vol, 0);
+                                showAdjOsd("音量 " + Math.round(vol * 100f / max) + "%");
+                            }
+                            return true;
+                        }
+                        break;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (adjusting) { adjusting = false; return true; }
+                        break;
+                }
                 gd.onTouchEvent(ev);
                 return true; // 网页不需要触摸，全部收下
             }
@@ -1492,8 +1713,8 @@ public class MainActivity extends Activity {
                     if (panel.isOpen()) {
                         panel.move(d);                 // 列表打开时：选台
                     } else if (stuck) {
-                        stuck = false;                 // 卡住状态：先收起遮罩
-                        overlay.hide();
+                        stuck = false;
+                        zap(d);                        // 卡住状态：直接换台
                     } else {
                         zap(d);                        // 列表关闭时：直接换台
                     }
@@ -1513,8 +1734,7 @@ public class MainActivity extends Activity {
                     if (panel.isOpen()) {
                         panel.confirm();
                     } else if (stuck) {
-                        stuck = false;
-                        switchTo(currentIndex);        // 失败后按 OK 重试
+                        panel.open(currentIndex);      // 失败后按 OK 打开列表换台
                     } else if (!overlay.isShowing()) {
                         panel.open(currentIndex);      // OK 从左侧滑出频道列表
                     }
