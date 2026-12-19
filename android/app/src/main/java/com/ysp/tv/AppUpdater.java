@@ -112,7 +112,9 @@ public final class AppUpdater {
                             if (!silent) l.onDone(false, fErr);
                             return;
                         }
-                        int cur = currentVersionCode(act.getApplicationContext());
+                        // 注意：不能拿 versionCode（30 这类小整数）与解析出的
+                        // 语义版本（2.0.0→2000000）比，否则已是最新版也会反复提示。
+                        int cur = versionCodeOf(versionNameOf(act.getApplicationContext()));
                         if (cur >= versionCodeOf(fLatest)
                                 || fLatest.equals(prefs(act.getApplicationContext())
                                         .getString(KEY_SKIP_APP, ""))) {
@@ -212,14 +214,6 @@ public final class AppUpdater {
         }
     }
 
-    private static int currentVersionCode(Context ctx) {
-        try {
-            return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionCode;
-        } catch (Throwable t) {
-            return 0;
-        }
-    }
-
     /** "1.5.3" → 1*1000000 + 5*1000 + 3；容忍 "v" 前缀与不足三段。 */
     private static int versionCodeOf(String v) {
         if (v == null) return 0;
@@ -236,19 +230,29 @@ public final class AppUpdater {
         return out;
     }
 
-    /** 从 release JSON 里挑 APK 附件名。tv 优先含 -tv 的，否则含 -mobile 的。 */
+    /**
+     * 从 release JSON 里挑 APK 附件名。优先按设备 ABI 选
+     * （arm64-v8a / armeabi-v7a），其次 tv/mobile 关键词，最后退第一个。
+     * 双 ABI 发布时若只按 tv/mobile 选，32 位设备会下到 arm64 包装不上。
+     */
     private static String pickApk(String json, boolean tv) {
         java.util.regex.Pattern p = java.util.regex.Pattern.compile(
                 "\"name\"\\s*:\\s*\"([^\"]+\\.apk)\"");
         java.util.regex.Matcher m = p.matcher(json);
-        String any = null;
-        while (m.find()) {
-            String n = m.group(1).toLowerCase(Locale.ROOT);
-            if (any == null) any = m.group(1);
-            if (tv && n.contains("-tv")) return m.group(1);
-            if (!tv && n.contains("-mobile")) return m.group(1);
+        java.util.List<String> names = new java.util.ArrayList<>();
+        while (m.find()) names.add(m.group(1));
+        if (names.isEmpty()) return null;
+        String abi = Build.SUPPORTED_ABIS.length > 0
+                ? Build.SUPPORTED_ABIS[0].toLowerCase(Locale.ROOT) : "";
+        for (String name : names) {
+            if (!abi.isEmpty() && name.toLowerCase(Locale.ROOT).contains(abi)) return name;
         }
-        return any; // 没找到 tv/mobile 关键词就退第一个
+        for (String name : names) {
+            String n = name.toLowerCase(Locale.ROOT);
+            if (tv && n.contains("-tv")) return name;
+            if (!tv && n.contains("-mobile")) return name;
+        }
+        return names.get(0);
     }
 
     private static String jsonField(String json, String key) {

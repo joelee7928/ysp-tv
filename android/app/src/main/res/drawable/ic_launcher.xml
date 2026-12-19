@@ -4,27 +4,50 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- 机身 -->
+    <!-- 背景：深蓝圆角方 -->
+    <path
+        android:fillColor="#0B1E3A"
+        android:pathData="M0,24 a24,24 0 0 1 24,-24 h60 a24,24 0 0 1 24,24 v60 a24,24 0 0 1 -24,24 h-60 a24,24 0 0 1 -24,-24 z" />
+    <!-- 背景光晕 -->
+    <path
+        android:fillColor="#14315E"
+        android:pathData="M54,6 a48,48 0 1 0 0.001,0 z" />
+    <!-- 电视机身 -->
     <path
         android:fillColor="#1A6FE8"
-        android:pathData="M14,30 h80 a6,6 0 0 1 6,6 v40 a6,6 0 0 1 -6,6 h-80 a6,6 0 0 1 -6,-6 v-40 a6,6 0 0 1 6,-6 z" />
+        android:pathData="M16,34 h76 a7,7 0 0 1 7,7 v34 a7,7 0 0 1 -7,7 h-76 a7,7 0 0 1 -7,-7 v-34 a7,7 0 0 1 7,-7 z" />
     <!-- 屏幕 -->
     <path
-        android:fillColor="#0B1020"
-        android:pathData="M18,36 h72 v34 h-72 z" />
-    <!-- 播放三角 -->
+        android:fillColor="#071426"
+        android:pathData="M16,40 h76 v30 h-76 z" />
+    <!-- 屏幕高光 -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M46,43 l18,10 l-18,10 z" />
+        android:fillColor="#12325E"
+        android:pathData="M16,40 h40 l-18,30 h-22 z" />
+    <!-- 播放三角（央视红） -->
+    <path
+        android:fillColor="#E60012"
+        android:pathData="M46,45.5 a2,2 0 0 1 3,-1.7 l16,9.5 a2,2 0 0 1 0,3.4 l-16,9.5 a2,2 0 0 1 -3,-1.7 z" />
     <!-- 天线 -->
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="4"
+        android:strokeWidth="4.5"
         android:strokeLineCap="round"
-        android:pathData="M40,30 L30,18" />
+        android:pathData="M42,34 L30,19" />
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="4"
+        android:strokeWidth="4.5"
         android:strokeLineCap="round"
-        android:pathData="M68,30 L78,18" />
+        android:pathData="M66,34 L78,19" />
+    <!-- 天线端点 -->
+    <path
+        android:fillColor="#FFC53D"
+        android:pathData="M30,15.5 a3.5,3.5 0 1 0 0.001,0 z" />
+    <path
+        android:fillColor="#FFC53D"
+        android:pathData="M78,15.5 a3.5,3.5 0 1 0 0.001,0 z" />
+    <!-- 底座 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42,88 h24 a3,3 0 0 1 0,6 h-24 a3,3 0 0 1 0,-6 z" />
 </vector>
