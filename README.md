@@ -3,8 +3,8 @@
 把央视频网页直播页（`https://www.yangshipin.cn/tv/home`）封装成的 Android 电视 / 手机直播 App。
 纯 WebView 壳 + 原生交互，内置 Node.js 聚合直播源服务，装上即看。
 
-- **APK**：`YSP-TV-v1.6.0.apk`（已签名，约 135 MB）
-- **包名**：`com.ysp.tv`　**版本**：1.6.0　**minSdk** 24（Android 7.0+）
+- **APK**：`YSP-TV-v1.7.0.apk`（已签名，约 142 MB）
+- **包名**：`com.ysp.tv`　**版本**：1.7.0　**minSdk** 24（Android 7.0+）
 - **双端**：电视（遥控器）与手机 / 平板（触屏）同一包可用
 - **内置直播源**：iptv 聚合服务（akiralereal/iptv）随 App 本机运行，无需电脑 / NAS 常开
 
@@ -34,7 +34,7 @@
    - U 盘拷入电视，用文件管理器打开 APK 安装
    - 电视装「悟空遥控器 / 当贝市场」类工具，从电脑推送安装
    - 手机直接把 APK 传到手机安装（竖屏自动转横屏，音量键调系统音量）
-   - 局域网命令（电视已开 ADB）：`adb connect <电视IP>:5555 && adb install -r YSP-TV-v1.6.0.apk`
+   - 局域网命令（电视已开 ADB）：`adb connect <电视IP>:5555 && adb install -r YSP-TV-v1.7.0.apk`
 3. 首次打开如弹出内核版本提示，点「仍然继续」即可
 
 ### 遥控器操作（电视）
@@ -93,5 +93,31 @@
 4. **需要设备能访问 `yangshipin.cn` 与 `csapi.yangshipin.cn`**：播放器要先从这个接口取服务器时间才能解析流地址，该域名不通时画面会长时间卡在缓冲。
 5. **内置直播源的浏览器 / Python 模块不可用**：安卓设备没有 Chromium 和 python3，央视频扫码登录、会员台、投屏等功能缺失（其余模块不受影响）。
 6. **H.265 频道**能否播放取决于设备芯片是否支持 HEVC 解码。
+
+---
+
+## 开源许可
+
+本项目采用 **GNU General Public License v3.0（GPL-3.0）** 协议开源。
+
+选择 GPL-3.0 的原因：本 App 内嵌的聚合直播源服务（`assets/iptv.zip`）完整打包了
+[akiralereal/iptv](https://github.com/akiralereal/iptv) 的源码，而该项目以 GPL-3.0 发布。
+GPL 的「传染性」条款要求：凡分发包含 GPL 代码的作品，整个作品必须以 GPL-3.0 再分发。
+因此本项目整体遵循 GPL-3.0。
+
+其他依赖的许可如下，均与 GPL-3.0 兼容：
+
+| 依赖 | 用途 | 许可 |
+|---|---|---|
+| [akiralereal/iptv](https://github.com/akiralereal/iptv) | 内置聚合直播源服务 | GPL-3.0 |
+| [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) | 内嵌 Node.js 运行时（libnode.so） | MIT |
+| [hls.js](https://github.com/video-dev/hls.js) | 内置直播源的 m3u8 播放 | Apache-2.0 |
+| [androidx.core](https://developer.android.com/jetpack/androidx) | App 自更新的 FileProvider | Apache-2.0 |
+
+完整许可证文本见仓库根目录的 [`LICENSE`](./LICENSE) 文件。
+
+> **提示**：GPL-3.0 要求你**再分发本软件（或其修改版）时同样开源、并附上许可证**。
+> 若你只自用、不分发，则无此义务；一旦公开传播，就必须遵守 GPL-3.0 的条款。
+
 
 
