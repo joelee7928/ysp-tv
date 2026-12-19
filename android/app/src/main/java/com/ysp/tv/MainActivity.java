@@ -210,6 +210,22 @@ public class MainActivity extends Activity {
                 Gravity.CENTER);
         root.addView(adjOsd, alp);
 
+        TextView replayBtn = new TextView(this);
+        replayBtn.setText("↩ 回看");
+        replayBtn.setTextColor(0xE6FFFFFF);
+        replayBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 34 * k);
+        replayBtn.setBackgroundColor(0x66000000);
+        replayBtn.setPadding((int)(22*k),(int)(12*k),(int)(22*k),(int)(12*k));
+        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        rlp.bottomMargin = (int) (36 * k);
+        rlp.rightMargin = (int) (36 * k);
+        replayBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showReplay(); }
+        });
+        root.addView(replayBtn, rlp);
+
         panel = new ChannelPanel(this, channels);
         root.addView(panel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1546,6 +1562,66 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 回看：弹出当天节目单，选已播/正在播节目即回看（央视频 48 台）。 */
+    private void showReplay() {
+        Channel ch = channels.get(currentIndex);
+        if (ch.isExternal()) {
+            Toast.makeText(this, "内置源暂不支持回看，请切到央视频频道", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        java.util.List<EpgManager.Program> ps = epg == null
+                ? java.util.Collections.<EpgManager.Program>emptyList()
+                : epg.programs(ch.pid);
+        long now = System.currentTimeMillis() / 1000L;
+        final java.util.List<EpgManager.Program> past = new java.util.ArrayList<>();
+        for (EpgManager.Program pr : ps) {
+            if (pr.st == 0 || pr.st <= now) past.add(pr);
+        }
+        if (past.isEmpty()) {
+            Toast.makeText(this, "节目单还没加载出来，稍后再试", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] items = new String[past.size()];
+        int sel = past.size() - 1;
+        for (int i = 0; i < past.size(); i++) {
+            EpgManager.Program pr = past.get(i);
+            boolean live = pr.st > 0 && pr.et > now;
+            items[i] = pr.startText + "  " + pr.name + (live ? "  （直播中）" : "");
+            if (live) sel = i;
+        }
+        final int fsel = sel;
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(ch.name + " · 回看（当天节目单）")
+                .setSingleChoiceItems(items, sel, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        d.dismiss();
+                        EpgManager.Program pr = past.get(which);
+                        if (which == fsel && pr.et > System.currentTimeMillis()/1000L) {
+                            switchTo(currentIndex);
+                            return;
+                        }
+                        String expr = "window.__YSPTV?window.__YSPTV.replay("
+                                + org.json.JSONObject.quote(pr.name) + ","
+                                + org.json.JSONObject.quote(pr.startText) + "):'NOJS'";
+                        web.evaluateJavascript(expr, new android.webkit.ValueCallback<String>() {
+                            @Override public void onReceiveValue(String v) {
+                                if (v != null && v.contains("CLICK")) {
+                                    Toast.makeText(MainActivity.this,
+                                            "正在回看：" + pr.name, Toast.LENGTH_SHORT).show();
+                                } else {
+                                    Toast.makeText(MainActivity.this,
+                                            "该节目在页面节目单里没找到回放入口，可能不支持回看",
+                                            Toast.LENGTH_LONG).show();
+                                }
+                            }
+                        });
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+        if (dlg.getListView() != null) dlg.getListView().setSelection(sel);
+    }
+
     private void setupGestures() {
         final GestureDetector gd = new GestureDetector(this,
                 new GestureDetector.SimpleOnGestureListener() {
@@ -1738,6 +1814,12 @@ public class MainActivity extends Activity {
                     } else if (!overlay.isShowing()) {
                         panel.open(currentIndex);      // OK 从左侧滑出频道列表
                     }
+                    return true;
+                }
+
+                case KeyEvent.KEYCODE_MENU:
+                case KeyEvent.KEYCODE_MEDIA_REWIND: {
+                    if (!panel.isOpen()) showReplay();
                     return true;
                 }
 

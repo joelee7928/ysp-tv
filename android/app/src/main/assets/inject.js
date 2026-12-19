@@ -707,6 +707,43 @@
             try { return go(url, labels); } catch (e) { return 'ERR'; }
         },
 
+        /** 回看：按节目名/开始时间在页面节目单里找可点项并点击。 */
+        replay: function (name, start) {
+            try {
+                var all = document.querySelectorAll('*');
+                var n = all.length > 20000 ? 20000 : all.length;
+                var best = null;
+                for (var i = 0; i < n; i++) {
+                    var el = all[i];
+                    if (el.children && el.children.length > 0) continue;
+                    var t = (el.textContent || '').trim();
+                    if (t !== name && t.indexOf(name) < 0) continue;
+                    var c = el, up = 0, pointer = false, hasStart = !start;
+                    while (c && up < 6) {
+                        try { if (window.getComputedStyle(c).cursor === 'pointer') pointer = true; } catch (e) {}
+                        if (start && (c.textContent || '').indexOf(start) >= 0) hasStart = true;
+                        c = c.parentElement; up++;
+                    }
+                    if (pointer && hasStart) { best = el; break; }
+                    if (!best && hasStart) best = el;
+                }
+                if (!best) return 'NOTFOUND';
+                var target = best, up2 = 0;
+                while (target.parentElement && up2 < 4) {
+                    try { if (window.getComputedStyle(target).cursor === 'pointer') break; } catch (e) {}
+                    target = target.parentElement; up2++;
+                }
+                var r = target.getBoundingClientRect();
+                var px = Math.round(r.left + r.width / 2), py = Math.round(r.top + r.height / 2);
+                var types = ['mouseenter','mouseover','mousedown','mouseup','click'];
+                for (var j = 0; j < types.length; j++) {
+                    try { target.dispatchEvent(new MouseEvent(types[j],
+                        {bubbles:true,cancelable:true,view:window,clientX:px,clientY:py})); } catch (e) {}
+                }
+                return 'CLICK';
+            } catch (e) { return 'ERR'; }
+        },
+
         /** 强制重扫一遍。 */
         rescan: function () {
             try { scan(true); } catch (e) {}
