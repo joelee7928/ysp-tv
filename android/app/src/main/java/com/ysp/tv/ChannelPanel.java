@@ -398,6 +398,9 @@ public final class ChannelPanel extends FrameLayout {
         firstOpen = false;
 
         selected = Math.max(0, Math.min(channels.size() - 1, focusIndex));
+        if (!visible.isEmpty() && !visible.contains(selected)) {
+            selected = nearestVisible(selected);
+        }
         refreshPrograms();
         applyStars();
         applyModeTabs();
@@ -453,13 +456,24 @@ public final class ChannelPanel extends FrameLayout {
 
     /** 页签内 ◀▶ 切换。返回是否切换了。 */
     public boolean cycleMode(int dir) {
-        if (subLabels.size() > 1) {
-            subMode = ((subMode + dir) % subLabels.size() + subLabels.size()) % subLabels.size();
+        // ◀▶ 先在二级分组内移动；到头后再切一级分组，
+        // 否则遥控器在「央视频/内置源」下永远切不到「收藏/全部」。
+        int nextSub = subMode + dir;
+        if (subLabels.size() > 1 && nextSub >= 0 && nextSub < subLabels.size()) {
+            subMode = nextSub;
             rebuildSubTabs(); rebuildVisible();
             if (!visible.isEmpty()) selected = visible.get(0);
             applySelection(); scrollToSelected(true);
         } else {
-            setMode(((mode + dir) % MODE_COUNT + MODE_COUNT) % MODE_COUNT, true);
+            int nextMode = ((mode + dir) % MODE_COUNT + MODE_COUNT) % MODE_COUNT;
+            setMode(nextMode, true);
+            // 向左切入带二级分组的一级时，落到最后一个二级分组，符合左右连续移动直觉
+            if (dir < 0 && subLabels.size() > 1) {
+                subMode = subLabels.size() - 1;
+                rebuildSubTabs(); rebuildVisible();
+                if (!visible.isEmpty()) selected = visible.get(0);
+                applySelection(); scrollToSelected(true);
+            }
         }
         return true;
     }
