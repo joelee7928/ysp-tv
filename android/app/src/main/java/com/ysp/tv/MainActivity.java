@@ -1286,6 +1286,26 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+
+    /** 设置弹窗操作行：遥控器可聚焦 + 焦点高亮（盒子上无触屏，靠 DPAD+OK）。 */
+    private static void makeFocusableRow(final TextView row) {
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                if (hasFocus) {
+                    android.graphics.drawable.GradientDrawable g =
+                            new android.graphics.drawable.GradientDrawable();
+                    g.setColor(0xFF1A6FE8);
+                    g.setCornerRadius(8f);
+                    row.setBackground(g);
+                } else {
+                    row.setBackground(null);
+                }
+            }
+        });
+    }
+
     private void showIptvSettings() {
         final boolean on = BuiltinService.enabled(this);
         final boolean compat = BuiltinService.runtimeCompatible();
@@ -1315,7 +1335,7 @@ public class MainActivity extends Activity {
         rowToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         rowToggle.setTextColor(compat ? 0xFF7CD4FF : 0xFFFFB74D);
         rowToggle.setPadding(0, (int) (16 * d), 0, (int) (16 * d));
-        rowToggle.setClickable(true);
+        makeFocusableRow(rowToggle);
         box.addView(rowToggle, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -1326,7 +1346,7 @@ public class MainActivity extends Activity {
         rowAddr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         rowAddr.setTextColor(0xFF7CD4FF);
         rowAddr.setPadding(0, 0, 0, (int) (16 * d));
-        rowAddr.setClickable(true);
+        makeFocusableRow(rowAddr);
         box.addView(rowAddr, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -1337,7 +1357,7 @@ public class MainActivity extends Activity {
         rowAdmin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         rowAdmin.setTextColor(0xFF7CD4FF);
         rowAdmin.setPadding(0, 0, 0, (int) (16 * d));
-        rowAdmin.setClickable(true);
+        makeFocusableRow(rowAdmin);
         box.addView(rowAdmin, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -1348,7 +1368,7 @@ public class MainActivity extends Activity {
         rowUpd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         rowUpd.setTextColor(0xFF7CD4FF);
         rowUpd.setPadding(0, 0, 0, (int) (16 * d));
-        rowUpd.setClickable(true);
+        makeFocusableRow(rowUpd);
         box.addView(rowUpd, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -1359,7 +1379,7 @@ public class MainActivity extends Activity {
         rowAppUpd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         rowAppUpd.setTextColor(0xFF7CD4FF);
         rowAppUpd.setPadding(0, 0, 0, (int) (16 * d));
-        rowAppUpd.setClickable(true);
+        makeFocusableRow(rowAppUpd);
         box.addView(rowAppUpd, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -1370,7 +1390,7 @@ public class MainActivity extends Activity {
         rowLog.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         rowLog.setTextColor(0xFF7CD4FF);
         rowLog.setPadding(0, 0, 0, (int) (16 * d));
-        rowLog.setClickable(true);
+        makeFocusableRow(rowLog);
         box.addView(rowLog, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -1425,6 +1445,7 @@ public class MainActivity extends Activity {
                     android.view.WindowManager.LayoutParams.WRAP_CONTENT, h);
         }
 
+        rowToggle.requestFocus();
         rowToggle.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 boolean now = BuiltinService.enabled(MainActivity.this);
@@ -1928,7 +1949,24 @@ public class MainActivity extends Activity {
                     return true;
                 }
 
-                case KeyEvent.KEYCODE_MENU:
+                case KeyEvent.KEYCODE_SETTINGS: {
+                    // 遥控器「设置」键必须由应用消费并打开直播源设置；
+                    // 不消费会被盒子系统接管，直接跳到系统设置。
+                    if (panel.isOpen()) panel.close();
+                    showIptvSettings();
+                    return true;
+                }
+
+                case KeyEvent.KEYCODE_MENU: {
+                    if (panel.isOpen()) {
+                        panel.close();
+                        showIptvSettings();
+                    } else {
+                        showReplay();
+                    }
+                    return true;
+                }
+
                 case KeyEvent.KEYCODE_MEDIA_REWIND: {
                     if (!panel.isOpen()) showReplay();
                     return true;
@@ -1980,6 +2018,8 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_SPACE:
                 case KeyEvent.KEYCODE_DPAD_LEFT:
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
+                case KeyEvent.KEYCODE_SETTINGS:
+                case KeyEvent.KEYCODE_MENU:
                     return true;
             }
         }

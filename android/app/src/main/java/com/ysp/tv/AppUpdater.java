@@ -336,6 +336,9 @@ public final class AppUpdater {
         String abi = Build.SUPPORTED_ABIS.length > 0
                 ? Build.SUPPORTED_ABIS[0].toLowerCase(Locale.ROOT) : "";
         for (String name : names) {
+            // 同一 Release 含电视版（YSP-TV-TV-*）与全功能版两套包，
+            // 全功能版只选自己的包，不能按 ABI 误选电视版。
+            if (name.toUpperCase(Locale.ROOT).startsWith("YSP-TV-TV-")) continue;
             if (!abi.isEmpty() && name.toLowerCase(Locale.ROOT).contains(abi)) return name;
         }
         for (String name : names) {

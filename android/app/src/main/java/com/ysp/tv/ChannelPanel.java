@@ -73,6 +73,8 @@ public final class ChannelPanel extends FrameLayout {
     private int selected;      // 全局频道下标
     private int mode = MODE_YSP;
     private boolean opened;
+    private TextView settingsView;
+    private boolean settingsSelected;
     private Set<String> favPids;
     private String query = "";   // 搜索关键词（空 = 不筛选）
 
@@ -205,6 +207,7 @@ public final class ChannelPanel extends FrameLayout {
 
         // 底部：直播源设置入口（触屏点按 / 遥控器 OK）
         TextView settings = new TextView(ctx);
+        settingsView = settings;
         settings.setText("⚙ 直播源设置（iptv 服务器地址）");
         settings.setTextColor(0xFF9DB2D6);
         settings.setTextSize(TypedValue.COMPLEX_UNIT_PX, 26 * k);
@@ -388,6 +391,7 @@ public final class ChannelPanel extends FrameLayout {
     public void open(int focusIndex) {
         if (opened) return;
         opened = true;
+        settingsSelected = false;
 
         // 默认页签：有收藏先展示收藏，否则展示全部
         if (favPids != null && !favPids.isEmpty() && mode == MODE_YSP && firstOpen) {
@@ -430,6 +434,7 @@ public final class ChannelPanel extends FrameLayout {
 
     /** 切换分组页签。byUser = 是否来自用户操作（需要跳到该分组第一个台）。 */
     public void setMode(int m, boolean byUser) {
+        settingsSelected = false;
         mode = m;
         subMode = 0;
         rebuildSubTabs();
@@ -444,12 +449,32 @@ public final class ChannelPanel extends FrameLayout {
 
     /** 当前页签上下移动选中项（跳过不可见行）。 */
     public void move(int delta) {
-        if (!opened || visible.isEmpty()) return;
+        if (!opened) return;
+        // 底部「直播源设置」也是遥控器可达项：列表末尾再按▼（或开头按▲）
+        // 落到设置入口，再按▼回列表开头、按▲回列表末尾。
+        // 以前 move 只在频道间循环，设置入口遥控器永远选不到，
+        // 用户只能按遥控器「设置」键，而该键未被应用消费、被盒子系统接管打开系统设置。
+        if (visible.isEmpty()) {
+            settingsSelected = true;
+            applySelection();
+            return;
+        }
+        if (settingsSelected) {
+            settingsSelected = false;
+            selected = delta > 0 ? visible.get(0) : visible.get(visible.size() - 1);
+            applySelection();
+            scrollToSelected(true);
+            return;
+        }
         int pos = visible.indexOf(selected);
         if (pos < 0) pos = 0;
-        int n = visible.size();
-        pos = ((pos + delta) % n + n) % n;
-        selected = visible.get(pos);
+        int next = pos + delta;
+        if (next < 0 || next >= visible.size()) {
+            settingsSelected = true;
+            applySelection();
+            return;
+        }
+        selected = visible.get(next);
         applySelection();
         scrollToSelected(true);
     }
@@ -593,9 +618,13 @@ public final class ChannelPanel extends FrameLayout {
     }
 
     private void applySelection() {
+        if (settingsView != null) {
+            settingsView.setBackground(settingsSelected ? highlight() : null);
+            settingsView.setTextColor(settingsSelected ? 0xFFFFFFFF : 0xFF9DB2D6);
+        }
         for (int i = 0; i < rows.size(); i++) {
             Row r = rows.get(i);
-            boolean on = (i == selected);
+            boolean on = (i == selected) && !settingsSelected;
             r.root.setBackground(on ? highlight() : null);
             r.no.setTextColor(on ? 0xFFFFFFFF : 0xFFAEB8C8);
             r.name.setTextColor(on ? 0xFFFFFFFF : 0xFFE8EDF5);
@@ -615,6 +644,12 @@ public final class ChannelPanel extends FrameLayout {
     /** 确认当前选中项。 */
     public void confirm() {
         if (!opened) return;
+        if (settingsSelected) {
+            settingsSelected = false;
+            close();
+            if (callback != null) callback.onOpenSettings();
+            return;
+        }
         final int idx = selected;
         close();
         if (callback != null) callback.onConfirm(idx);
