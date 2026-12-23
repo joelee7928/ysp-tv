@@ -10,6 +10,12 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 import androidx.core.content.FileProvider;
 
@@ -51,6 +57,21 @@ public final class AppUpdater {
     private static final String PREFS = "ysp_tv_prefs";
     private static final String KEY_LAST_APP_CHECK = "app_upd_last";
     private static final String KEY_SKIP_APP = "app_upd_skip";
+    private static final String KEY_DOWNLOAD_MIRROR = "app_upd_mirror";
+
+    /**
+     * 下载线路：空前缀 = 直连 GitHub 官方地址；其余为第三方加速镜像
+     * （在官方下载地址前加前缀）。直连在国内常很慢甚至不通，故在升级
+     * 弹窗里让用户选，选加速时下载失败会自动回退直连重试一次。
+     */
+    private static final String[] MIRROR_LABELS = {
+            "直连 GitHub（官方）",
+            "第三方加速（gh-proxy.com）",
+    };
+    private static final String[] MIRROR_PREFIXES = {
+            "",
+            "https://gh-proxy.com/",
+    };
 
     private static final String RELEASES_API =
             "https://api.github.com/repos/joelee7928/ysp-tv/releases/latest";
@@ -128,10 +149,30 @@ public final class AppUpdater {
         });
     }
 
-    /** 下载 APK 并调起系统安装器。apkName 来自 check 阶段解析出的真实附件名。 */
+    /** 上次选择的下载线路下标（默认直连）。 */
+    private static int savedMirrorIndex(Context ctx) {
+        int i = prefs(ctx).getInt(KEY_DOWNLOAD_MIRROR, 0);
+        return (i >= 0 && i < MIRROR_PREFIXES.length) ? i : 0;
+    }
+
+    /** 下载 APK 并调起系统安装器（用上次选择的线路）。 */
     public static void downloadAndInstall(final Activity act, final String version,
                                           final String apkName, final Listener l) {
+        downloadAndInstall(act, version, apkName,
+                savedMirrorIndex(act.getApplicationContext()), l);
+    }
+
+    /**
+     * 下载 APK 并调起系统安装器。apkName 来自 check 阶段解析出的真实附件名；
+     * mirrorIndex 选下载线路（0=直连，其余为第三方加速镜像），加速失败
+     * 自动回退直连重试一次。
+     */
+    public static void downloadAndInstall(final Activity act, final String version,
+                                          final String apkName, final int mirrorIndex,
+                                          final Listener l) {
         if (!busy.compareAndSet(false, true)) return;
+        prefs(act.getApplicationContext())
+                .edit().putInt(KEY_DOWNLOAD_MIRROR, mirrorIndex).apply();
         pool.execute(new Runnable() {
             @Override public void run() {
                 boolean ok = false;
@@ -139,9 +180,23 @@ public final class AppUpdater {
                 try {
                     String name = (apkName == null || apkName.isEmpty())
                             ? "YSP-TV-" + version + ".apk" : apkName;
-                    String url = "https://github.com/joelee7928/ysp-tv/releases/download/v"
-                            + version + "/" + name;
-                    File out = downloadToCache(act.getApplicationContext(), url, name);
+                    String directUrl =
+                            "https://github.com/joelee7928/ysp-tv/releases/download/v"
+                                    + version + "/" + name;
+                    String prefix = (mirrorIndex > 0
+                            && mirrorIndex < MIRROR_PREFIXES.length)
+                            ? MIRROR_PREFIXES[mirrorIndex] : "";
+                    File out;
+                    try {
+                        out = downloadToCache(act.getApplicationContext(),
+                                prefix + directUrl, name);
+                    } catch (Throwable t) {
+                        if (prefix.isEmpty()) throw t;
+                        Log.w(TAG, "mirror download failed, retry direct", t);
+                        toast(act, "加速线路下载失败，改直连重试…");
+                        out = downloadToCache(act.getApplicationContext(),
+                                directUrl, name);
+                    }
                     installApk(act, out);
                     ok = true;
                     msg = "已准备安装 " + name;
@@ -180,14 +235,50 @@ public final class AppUpdater {
             sb.append('\n').append(body).append('\n');
         }
         sb.append("\n下载完成后会打开系统安装界面，点「安装」即可完成升级。");
+        sb.append("\n\n选择下载线路（直连较慢时可换第三方加速，加速失败会自动改直连）：");
+
+        // 自定义视图：说明文字 + 下载线路单选（记住上次选择）
+        float density = act.getResources().getDisplayMetrics().density;
+        int pad = (int) (20 * density);
+        LinearLayout layout = new LinearLayout(act);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(pad, pad, pad, pad);
+        TextView text = new TextView(act);
+        text.setText(sb.toString());
+        text.setTextSize(15);
+        layout.addView(text, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        final RadioGroup group = new RadioGroup(act);
+        group.setOrientation(RadioGroup.VERTICAL);
+        for (int i = 0; i < MIRROR_LABELS.length; i++) {
+            RadioButton rb = new RadioButton(act);
+            rb.setId(i + 1); // RadioGroup 用 id 区分，0 不是合法 id
+            rb.setText(MIRROR_LABELS[i]);
+            rb.setTextSize(16);
+            rb.setPadding((int) (8 * density), (int) (10 * density),
+                    (int) (8 * density), (int) (10 * density));
+            group.addView(rb, new RadioGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        group.check(savedMirrorIndex(act.getApplicationContext()) + 1);
+        LinearLayout.LayoutParams groupLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        groupLp.topMargin = (int) (8 * density);
+        layout.addView(group, groupLp);
+        ScrollView scroll = new ScrollView(act);
+        scroll.addView(layout);
 
         new AlertDialog.Builder(act)
                 .setTitle("应用更新")
-                .setMessage(sb.toString())
+                .setView(scroll)
                 .setPositiveButton("立即更新", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
+                        int mirrorIndex = Math.max(0, group.getCheckedRadioButtonId() - 1);
                         toast(act, "正在下载更新…");
-                        downloadAndInstall(act, latest, apkName, new Listener() {
+                        downloadAndInstall(act, latest, apkName, mirrorIndex, new Listener() {
                             @Override public void onUpdateAvailable(String c, String lt, String b, String a) {}
                             @Override public void onDone(boolean ok, String message) {
                                 if (!ok) toast(act, "更新失败：" + message);

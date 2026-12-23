@@ -32,6 +32,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -156,7 +158,106 @@ public class MainActivity extends Activity {
             showStartupError(t);
             return;
         }
-        if (lastBootFailed || CrashGuard.lastCrash(this).length() > 0) reportLastBoot();
+        // 启动先弹开源说明（可关闭）；关掉后再报上次启动异常，避免两个弹窗叠在一起。
+        final boolean needReport =
+                lastBootFailed || CrashGuard.lastCrash(this).length() > 0;
+        showStartupNotice(new Runnable() {
+            @Override public void run() {
+                if (needReport) reportLastBoot();
+            }
+        });
+    }
+
+    /**
+     * 启动弹窗：开源说明 + 公众号二维码，每次启动显示，可点「知道了」
+     * 或按返回键关闭。横屏（电视）左文案右二维码，竖屏（手机）上下排。
+     */
+    private void showStartupNotice(final Runnable after) {
+        try {
+            float density = getResources().getDisplayMetrics().density;
+            int pad = (int) (20 * density);
+            boolean landscape = getResources().getDisplayMetrics().widthPixels
+                    > getResources().getDisplayMetrics().heightPixels;
+
+            LinearLayout layout = new LinearLayout(this);
+            layout.setOrientation(landscape
+                    ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            layout.setPadding(pad, pad, pad, pad);
+
+            TextView text = new TextView(this);
+            text.setText("本软件为开源软件，免费使用，禁止商用倒卖。\n\n"
+                    + "基于开源项目二次开发，遵循原项目开源协议。\n\n"
+                    + "所有资源均来源于网络收集，仅供学习交流使用。\n\n"
+                    + "资源版权归原作者所有，如有侵权请联系删除。\n\n"
+                    + "关注作者公众号获取更新与反馈。");
+            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, landscape ? 18 : 16);
+            text.setLineSpacing(0, 1.15f);
+            LinearLayout.LayoutParams textLp = landscape
+                    ? new LinearLayout.LayoutParams(0,
+                            ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    : new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (landscape) textLp.rightMargin = pad;
+            else textLp.bottomMargin = pad;
+            layout.addView(text, textLp);
+
+            LinearLayout qrCol = new LinearLayout(this);
+            qrCol.setOrientation(LinearLayout.VERTICAL);
+            qrCol.setGravity(Gravity.CENTER_HORIZONTAL);
+            int qrSize = (int) ((landscape ? 250 : 220) * density);
+            ImageView qr = new ImageView(this);
+            qr.setImageResource(R.drawable.wechat_qr);
+            qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            qr.setAdjustViewBounds(true);
+            qr.setBackgroundColor(0xFFFFFFFF);
+            int qrPad = (int) (8 * density);
+            qr.setPadding(qrPad, qrPad, qrPad, qrPad);
+            qr.setContentDescription("公众号二维码");
+            qrCol.addView(qr, new LinearLayout.LayoutParams(qrSize, qrSize));
+
+            TextView caption = new TextView(this);
+            caption.setText("微信扫码关注公众号「折腾开源笔记」");
+            caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, landscape ? 16 : 14);
+            caption.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            capLp.topMargin = (int) (10 * density);
+            qrCol.addView(caption, capLp);
+
+            layout.addView(qrCol, new LinearLayout.LayoutParams(
+                    landscape ? ViewGroup.LayoutParams.WRAP_CONTENT
+                            : ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(layout);
+
+            final boolean[] done = {false};
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("开源说明")
+                    .setView(scroll)
+                    .setCancelable(true)
+                    .setPositiveButton("知道了", null)
+                    .setOnDismissListener(new DialogInterface.OnDismissListener() {
+                        @Override public void onDismiss(DialogInterface d) {
+                            if (!done[0]) {
+                                done[0] = true;
+                                if (after != null) after.run();
+                            }
+                        }
+                    })
+                    .create();
+            dialog.show();
+            // 遥控器默认焦点落在「知道了」，OK 即可关闭
+            android.widget.Button ok =
+                    dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+            if (ok != null) ok.requestFocus();
+        } catch (Throwable t) {
+            Log.w(TAG, "startup notice failed", t);
+            if (after != null) after.run();
+        }
     }
 
     /** 原来 onCreate 的主体；外面包了一层兜底。 */

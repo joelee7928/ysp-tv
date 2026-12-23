@@ -15,8 +15,8 @@ android {
         // 「点开内置服务就闪退」的根因。targetSdk 28 走旧域，允许 execmem。
         // 对本 App 无副作用：没用到 scoped storage / 前台服务 / 通知渠道。
         targetSdk 28
-        versionCode 34
-        versionName "2.0.4"
+        versionCode 35
+        versionName "2.0.5"
 
         ndk {
             // 真机电视/手机都是 ARM；x86_64 仅模拟器用，砍掉省 50MB 包体
