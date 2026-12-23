@@ -6,27 +6,95 @@
 <style>
   html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
   video{position:fixed;left:0;top:0;width:100vw;height:100vh;object-fit:contain;background:#000;}
+  #tip{position:fixed;left:50%;bottom:8vh;transform:translateX(-50%);max-width:86vw;
+       background:rgba(0,0,0,.72);color:#fff;font-size:15px;line-height:1.5;
+       padding:10px 16px;border-radius:8px;display:none;text-align:center;z-index:9;}
 </style>
 <script src="hls.min.js"></script>
 </head>
 <body>
-<video id="v" autoplay playsinline webkit-playsinline muted></video>
+<video id="v" autoplay playsinline webkit-playsinline></video>
+<div id="tip"></div>
 <script>
 (function () {
     'use strict';
     var video = document.getElementById('v');
+    var tip = document.getElementById('tip');
     var hls = null;
-    var S = { playing: false, retry: 0, url: '' };
+    var S = { playing: false, retry: 0, url: '', audioOnlySince: 0, noAudioSince: 0,
+              downgraded: false, lastAudioBytes: -1, warnedNoAudio: false };
+
+    function showTip(text) {
+        tip.textContent = text;
+        tip.style.display = 'block';
+        clearTimeout(showTip._t);
+        showTip._t = setTimeout(function () { tip.style.display = 'none'; }, 6000);
+    }
+
+    // ---- 编码能力检测 ----
+    function mseOk(mime) {
+        try {
+            return !!(window.MediaSource && MediaSource.isTypeSupported
+                      && MediaSource.isTypeSupported(mime));
+        } catch (e) { return false; }
+    }
+    function hevcSupported() {
+        return mseOk('video/mp4; codecs="hev1.1.6.L93.B0"')
+            || mseOk('video/mp4; codecs="hvc1.1.6.L93.B0"');
+    }
+    // 音频编码是否可解：AAC(mp4a)/MP3 基本都行；AC3/EAC3/MP2 多数 WebView MSE 不行，实测为准
+    function audioCodecOk(codec) {
+        var c = String(codec || '').toLowerCase();
+        if (!c) return true; // 清单没标，不预判，交给看门狗
+        if (c.indexOf('mp4a') === 0) return true;
+        if (c === 'mp3' || c.indexOf('.mp3') >= 0) return true;
+        if (c.indexOf('ac-3') === 0 || c === 'ac3')
+            return mseOk('audio/mp4; codecs="ac-3"');
+        if (c.indexOf('ec-3') === 0 || c === 'eac3')
+            return mseOk('audio/mp4; codecs="ec-3"');
+        if (c.indexOf('mp4a.6b') === 0 || c === 'mp2') return false; // MP2
+        return mseOk('audio/mp4; codecs="' + c + '"');
+    }
+    function isHevc(level) {
+        var c = (level && level.videoCodec) || '';
+        return c.indexOf('hev1') === 0 || c.indexOf('hvc1') === 0;
+    }
+    function levelOk(level) {
+        if (!level) return false;
+        if (isHevc(level) && !hevcSupported()) return false;
+        return audioCodecOk(level.audioCodec);
+    }
+    // 最高一档音视频都兼容的档位；没有返回 -1
+    function bestCompatibleLevel() {
+        if (!hls || !hls.levels) return -1;
+        var best = -1;
+        for (var i = 0; i < hls.levels.length; i++) {
+            if (levelOk(hls.levels[i])) best = i;
+        }
+        return best;
+    }
+    function curLevel() {
+        return (hls && hls.levels) ? hls.levels[hls.currentLevel] : null;
+    }
 
     function report(extra) {
         try {
             if (window.AndroidTV && typeof window.AndroidTV.onState === 'function') {
+                var lv = curLevel();
                 var o = {
                     playing: !!S.playing,
                     switching: false,
                     now: '',
                     readyState: video.readyState,
-                    hasSrc: !!video.src || !!video.currentSrc
+                    hasSrc: !!video.src || !!video.currentSrc,
+                    videoWidth: video.videoWidth || 0,
+                    videoHeight: video.videoHeight || 0,
+                    level: hls ? hls.currentLevel : -1,
+                    codec: lv ? String(lv.videoCodec || '') : '',
+                    audioCodec: lv ? String(lv.audioCodec || '') : '',
+                    muted: !!video.muted,
+                    audioBytes: (typeof video.webkitAudioDecodedByteCount === 'number')
+                        ? video.webkitAudioDecodedByteCount : -1
                 };
                 if (extra) for (var k in extra) o[k] = extra[k];
                 window.AndroidTV.onState(JSON.stringify(o));
@@ -34,21 +102,72 @@
         } catch (e) {}
     }
 
+    function unmute() {
+        try { video.muted = false; video.volume = 1; } catch (e) {}
+    }
+
     function cleanup() {
-        S.playing = false;
+        S.playing = false; S.audioOnlySince = 0; S.noAudioSince = 0;
+        S.downgraded = false; S.lastAudioBytes = -1; S.warnedNoAudio = false;
+        tip.style.display = 'none';
         if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
         try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {}
+    }
+
+    // 选档：有不兼容档位（HEVC 或 AC3/EAC3/MP2 等）且存在全兼容档位时锁定全兼容最高档，
+    // 避免 ABR 选到有声无画/有画无声的档位（代价是放弃自适应码率）
+    function pinCompatibleLevel(phase) {
+        try {
+            if (!hls || !hls.levels || !hls.levels.length) return false;
+            var hasBad = hls.levels.some(function (l) { return !levelOk(l); });
+            if (!hasBad) return false;
+            var idx = bestCompatibleLevel();
+            if (idx < 0) {
+                // 全部档位都不兼容：提示具体编码，不瞎折腾
+                var lv = hls.levels[hls.levels.length - 1];
+                var badAudio = !audioCodecOk(lv.audioCodec);
+                showTip(badAudio
+                    ? '该频道音频编码（' + (lv.audioCodec || '未知') + '）本机不支持，可能没有声音'
+                    : '该频道视频编码本机不支持，可能没有画面');
+                report({ phase: 'no_compatible_level' });
+                return false;
+            }
+            if (idx !== hls.currentLevel) {
+                hls.currentLevel = idx;
+                S.downgraded = true;
+                report({ phase: phase || 'pin_compatible_level', level: idx });
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    // 独立音频轨（EXT-X-MEDIA）时选兼容的那条
+    function pickCompatibleAudioTrack() {
+        try {
+            if (!hls || !hls.audioTracks || hls.audioTracks.length < 2) return;
+            var cur = hls.audioTracks[hls.audioTrack];
+            if (cur && audioCodecOk(cur.audioCodec)) return;
+            for (var i = 0; i < hls.audioTracks.length; i++) {
+                if (audioCodecOk(hls.audioTracks[i].audioCodec)) {
+                    hls.audioTrack = i;
+                    report({ phase: 'pick_audio_track', level: i });
+                    return;
+                }
+            }
+        } catch (e) {}
     }
 
     function play(url) {
         if (!url) return;
         S.url = url;
         cleanup();
+        unmute(); // 旧版 video 带 muted 且无人解除，是无声的直接原因之一
         report({ phase: 'start' });
 
         if (!window.Hls || !window.Hls.isSupported()) {
-            // 老内核没有 MSE：退回直挂 src（部分设备原生支持 HLS）
             video.src = url;
+            unmute();
             video.play().catch(function () {});
             return;
         }
@@ -61,11 +180,16 @@
             fragLoadingMaxRetry: 6
         });
         hls.on(Hls.Events.MANIFEST_PARSED, function () {
+            pinCompatibleLevel('pin_compatible_level');
+            pickCompatibleAudioTrack();
+            unmute();
             video.play().catch(function () {
-                // 部分内核需要一次手势/命令，由原生层补发 play()
-                try { video.play(); } catch (e2) {}
+                try { unmute(); video.play(); } catch (e2) {}
             });
         });
+        if (Hls.Events.AUDIO_TRACKS_UPDATED) {
+            hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, pickCompatibleAudioTrack);
+        }
         hls.on(Hls.Events.ERROR, function (evt, data) {
             if (!data || !data.fatal) return;
             if (data.type === Hls.ErrorTypes.NETWORK_ERROR && S.retry < 4) {
@@ -83,12 +207,60 @@
     }
 
     video.addEventListener('playing', function () {
-        S.playing = true; S.retry = 0; report();
+        S.playing = true; S.retry = 0; unmute(); report();
     });
     video.addEventListener('waiting', function () { S.playing = false; report(); });
     video.addEventListener('pause', function () { S.playing = false; report(); });
     video.addEventListener('ended', function () { S.playing = false; report(); });
     video.addEventListener('error', function () { S.playing = false; report(); });
+
+    // 双看门狗（每秒）：
+    // 1) 有声无画：时间在走但持续无画面尺寸 → 降到全兼容档一次，仍不行上报
+    // 2) 有画无声：有画面、时间在走，但音频解码字节数持续不增长 → 先解除静音，
+    //    再降到含兼容音频的档位一次，仍不行提示音频编码
+    setInterval(function () {
+        try {
+            if (!S.playing || video.paused || !(video.currentTime > 0)) {
+                S.audioOnlySince = 0; S.noAudioSince = 0; return;
+            }
+            if (video.muted || video.volume === 0) unmute();
+
+            var hasPicture = (video.videoWidth || 0) > 0;
+            if (!hasPicture) {
+                S.noAudioSince = 0;
+                if (!S.audioOnlySince) { S.audioOnlySince = Date.now(); return; }
+                if (Date.now() - S.audioOnlySince < 4000) return;
+                S.audioOnlySince = 0;
+                if (hls && !S.downgraded && pinCompatibleLevel('audio_only_downgrade')) return;
+                report({ phase: 'audio_only' });
+                return;
+            }
+            S.audioOnlySince = 0;
+
+            var bytes = (typeof video.webkitAudioDecodedByteCount === 'number')
+                ? video.webkitAudioDecodedByteCount : -1;
+            if (bytes < 0) return; // 内核不提供该计数，只靠选档预防
+            if (S.lastAudioBytes >= 0 && bytes > S.lastAudioBytes) {
+                S.noAudioSince = 0; // 音频在解码，正常
+            } else if (S.lastAudioBytes >= 0) {
+                if (!S.noAudioSince) S.noAudioSince = Date.now();
+                else if (Date.now() - S.noAudioSince >= 5000 && !S.warnedNoAudio) {
+                    S.noAudioSince = 0;
+                    if (hls && !S.downgraded && pinCompatibleLevel('no_audio_downgrade')) {
+                        S.lastAudioBytes = bytes;
+                        return;
+                    }
+                    S.warnedNoAudio = true;
+                    var lv = curLevel();
+                    showTip('该频道没有声音'
+                        + (lv && lv.audioCodec ? '（音频编码 ' + lv.audioCodec + ' 本机可能不支持）' : '')
+                        + '，可换其它频道/源');
+                    report({ phase: 'no_audio' });
+                }
+            }
+            S.lastAudioBytes = bytes;
+        } catch (e) {}
+    }, 1000);
 
     window.YSPPLAY = { play: play, stop: cleanup };
     report({ phase: 'ready' });

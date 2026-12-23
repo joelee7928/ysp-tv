@@ -884,6 +884,16 @@ public class MainActivity extends Activity {
         try {
             JSONObject o = new JSONObject(json);
 
+            String phase = o.optString("phase", "");
+            if ("no_audio".equals(phase) || "no_compatible_level".equals(phase)
+                    || "audio_only".equals(phase)) {
+                String ac = o.optString("audioCodec", "");
+                String msg = "audio_only".equals(phase)
+                        ? "该频道只有声音没有画面（视频编码本机可能不支持）"
+                        : "该频道没有声音" + (ac.isEmpty() ? "" : "（音频编码 " + ac + " 本机可能不支持）");
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            }
+
             String now = o.optString("now", "");
             if (now.length() > 0 && !now.equals(domProgram)) {
                 domProgram = now;
@@ -1075,7 +1085,7 @@ public class MainActivity extends Activity {
             web.evaluateJavascript("(function(){try{window.YSPPLAY&&window.YSPPLAY.play("
                     + JSONObject.quote(url) + ");}catch(e){}})()", null);
             web.evaluateJavascript("(function(){try{var v=document.getElementById('v');"
-                    + "if(v&&v.paused)v.play().catch(function(){});}catch(e){}})()", null);
+                    + "if(v){v.muted=false;v.volume=1;if(v.paused)v.play().catch(function(){});}}catch(e){}})()", null);
         } catch (Throwable ignored) {}
     }
 
