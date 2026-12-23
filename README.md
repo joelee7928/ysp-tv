@@ -4,6 +4,8 @@
 纯 WebView 壳 + 原生交互，内置 Node.js 聚合直播源服务，装上即看。
 
 - **APK**：到 [Releases](https://github.com/joelee7928/ysp-tv/releases) 下载最新版（arm64 适用于绝大多数手机 / 电视盒子，arm32 适用于老旧 32 位设备）
+- **全功能版**：内置直播源服务，包体较大
+- **电视版（YSP-TV-TV）**：去掉内置源服务，保留央视频48频道和配置源订阅，包体小，适合电视安装
 - **包名**：`com.ysp.tv`　**系统要求**：Android 7.0+
 - **双端**：电视（遥控器）与手机 / 平板（触屏）同一包可用
 - **内置直播源**：iptv 聚合服务（akiralereal/iptv）随 App 本机运行，无需电脑 / NAS 常开
