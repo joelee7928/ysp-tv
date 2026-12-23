@@ -76,7 +76,7 @@ public final class AppUpdater {
     private static final String RELEASES_API =
             "https://api.github.com/repos/joelee7928/ysp-tv/releases/latest";
 
-    private static final long CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000L; // 12h
+    private static final long CHECK_INTERVAL_MS = 30 * 60 * 1000L; // 30min, was 12h causing missed same-day releases
     private static final int TIMEOUT_MS = 30_000;
 
     private static final ExecutorService pool = Executors.newSingleThreadExecutor();
@@ -108,14 +108,19 @@ public final class AppUpdater {
 
     /** 手动检查。 */
     public static void check(final Activity act, final Listener l, final boolean silent) {
-        prefs(act.getApplicationContext())
-                .edit().putLong(KEY_LAST_APP_CHECK, System.currentTimeMillis()).apply();
         if (!busy.compareAndSet(false, true)) return;
         pool.execute(new Runnable() {
             @Override public void run() {
                 String latest = null, body = "", apkName = null, err = null;
                 try {
-                    String json = httpGet(RELEASES_API);
+                    String json;
+                    try { json = httpGet(RELEASES_API); }
+                    catch (Throwable e1) {
+                        // 直连 api.github.com 国内常不通，失败改走第三方加速再试
+                        json = httpGet("https://gh-proxy.com/" + RELEASES_API);
+                    }
+                    prefs(act.getApplicationContext()).edit()
+                            .putLong(KEY_LAST_APP_CHECK, System.currentTimeMillis()).apply();
                     latest = jsonField(json, "tag_name");
                     body = jsonField(json, "body");
                     apkName = pickApk(json, isTv(act.getApplicationContext()));
