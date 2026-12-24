@@ -183,8 +183,7 @@ public final class AppUpdater {
                 boolean ok = false;
                 String msg;
                 try {
-                    String name = (apkName == null || apkName.isEmpty())
-                            ? "YSP-TV-" + version + ".apk" : apkName;
+                    String name = isOwnApk(apkName) ? apkName : ownApkName(version);
                     String directUrl =
                             "https://github.com/joelee7928/ysp-tv/releases/download/v"
                                     + version + "/" + name;
@@ -327,31 +326,40 @@ public final class AppUpdater {
     }
 
     /**
-     * 从 release JSON 里挑 APK 附件名。优先按设备 ABI 选
-     * （arm64-v8a / armeabi-v7a），其次 tv/mobile 关键词，最后退第一个。
-     * 双 ABI 发布时若只按 tv/mobile 选，32 位设备会下到 arm64 包装不上。
+     * 从 release JSON 里挑 APK 附件名。同一 Release 含全功能版
+     * （YSP-TV-v*）与电视版（YSP-TV-TV-v*）两套包，必须严格按
+     * 本版本前缀 + 设备 ABI 匹配，绝不退回第一个附件——资产排序
+     * 电视版在前，退回第一个会让全功能版误下电视版。
      */
+    private static final String APK_PREFIX = "YSP-TV-v";
+
+    private static boolean isOwnApk(String name) {
+        return name != null && name.startsWith(APK_PREFIX)
+                && name.toLowerCase(Locale.ROOT).endsWith(".apk")
+                && (name.contains("-arm64-v8a.") || name.contains("-armeabi-v7a."));
+    }
+
+    private static String ownApkName(String version) {
+        String abi = Build.SUPPORTED_ABIS.length > 0
+                ? Build.SUPPORTED_ABIS[0].toLowerCase(Locale.ROOT) : "arm64-v8a";
+        if (!abi.equals("arm64-v8a") && !abi.equals("armeabi-v7a")) abi = "armeabi-v7a";
+        return APK_PREFIX + version + "-" + abi + ".apk";
+    }
+
     private static String pickApk(String json, boolean tv) {
         java.util.regex.Pattern p = java.util.regex.Pattern.compile(
                 "\"name\"\\s*:\\s*\"([^\"]+\\.apk)\"");
         java.util.regex.Matcher m = p.matcher(json);
-        java.util.List<String> names = new java.util.ArrayList<>();
-        while (m.find()) names.add(m.group(1));
-        if (names.isEmpty()) return null;
         String abi = Build.SUPPORTED_ABIS.length > 0
                 ? Build.SUPPORTED_ABIS[0].toLowerCase(Locale.ROOT) : "";
-        for (String name : names) {
-            // 同一 Release 含电视版（YSP-TV-TV-*）与全功能版两套包，
-            // 全功能版只选自己的包，不能按 ABI 误选电视版。
-            if (name.toUpperCase(Locale.ROOT).startsWith("YSP-TV-TV-")) continue;
-            if (!abi.isEmpty() && name.toLowerCase(Locale.ROOT).contains(abi)) return name;
+        String fallback = null;
+        while (m.find()) {
+            String name = m.group(1);
+            if (!isOwnApk(name)) continue;
+            if (!abi.isEmpty() && name.toLowerCase(Locale.ROOT).contains("-" + abi + ".")) return name;
+            if (fallback == null) fallback = name;
         }
-        for (String name : names) {
-            String n = name.toLowerCase(Locale.ROOT);
-            if (tv && n.contains("-tv")) return name;
-            if (!tv && n.contains("-mobile")) return name;
-        }
-        return names.get(0);
+        return fallback;
     }
 
     private static String jsonField(String json, String key) {
