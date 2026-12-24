@@ -699,15 +699,13 @@ public class MainActivity extends Activity {
                     @Override public void run() {
                         if (isFinishing()) return;
                         if (fup) {
-                            new java.io.File(getFilesDir(), "node-retried.txt").delete();
                             showProgress(70, "服务已监听，正在加载频道…");
                             iptv.refresh(iptvListener);
                         } else if (fn < READY_MAX_TRIES) {
                             ui.postDelayed(() -> pollLocalReady(fn + 1), 3000);
                         } else {
-                            dismissProgress();
                             Toast.makeText(MainActivity.this,
-                                    "内置直播源服务未就绪，可在直播源设置复制日志反馈",
+                                    "内置直播源服务未就绪，稍后在「直播源」页签手动刷新",
                                     Toast.LENGTH_LONG).show();
                         }
                     }
@@ -1287,32 +1285,6 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { return "（读取失败）"; }
     }
 
-    private void dismissProgress() {
-        if (progressDialog != null) { progressDialog.dismiss(); progressDialog = null; }
-    }
-
-    /** 一键复制 node.log 尾部（设置页行），方便直接粘贴反馈。 */
-    private void copyNodeLogTail() {
-        String text;
-        try {
-            java.io.File f = new java.io.File(getFilesDir(), "node.log");
-            if (!f.exists() || f.length() == 0) { text = "暂无日志"; }
-            else {
-                long skip = Math.max(0, f.length() - 20000);
-                byte[] buf = new byte[(int) (f.length() - skip)];
-                java.io.FileInputStream in = new java.io.FileInputStream(f);
-                long skipped = 0;
-                while (skipped < skip) skipped += in.skip(skip - skipped);
-                int off = 0, n;
-                while ((n = in.read(buf, off, buf.length - off)) > 0) off += n;
-                in.close();
-                text = new String(buf, 0, off, "UTF-8");
-            }
-        } catch (Throwable e) { text = "读取日志失败：" + e; }
-        copyToClipboard(text + "\n===== 系统退出记录 =====\n" + CrashGuard.lastExitInfo(this));
-        Toast.makeText(this, "日志尾部已复制", Toast.LENGTH_SHORT).show();
-    }
-
     private void showNodeLog() {
         String text;
         try {
@@ -1453,7 +1425,7 @@ public class MainActivity extends Activity {
 
         // —— 操作行 6：查看内置服务日志（Node 输出落盘，无 adb 时定位卡死）——
         TextView rowLog = new TextView(this);
-        rowLog.setText("查看内置服务日志（长按一键复制尾部）");
+        rowLog.setText("查看内置服务日志");
         rowLog.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         rowLog.setTextColor(0xFF7CD4FF);
         rowLog.setPadding(0, 0, 0, (int) (16 * d));
@@ -1463,9 +1435,6 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         rowLog.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showNodeLog(); }
-        });
-        rowLog.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) { copyNodeLogTail(); return true; }
         });
         TextView rowNotice = new TextView(this);
         rowNotice.setText("重看开源说明");
@@ -1541,7 +1510,6 @@ public class MainActivity extends Activity {
                 BuiltinService.setEnabled(MainActivity.this, !now);
                 dialog.dismiss();
                 if (!now) {
-                    new java.io.File(getFilesDir(), "node-retried.txt").delete();
                     showBootProgress = true;
                     showProgress(5, "正在启动服务进程…");
                     Toast.makeText(MainActivity.this,

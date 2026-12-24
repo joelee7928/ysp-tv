@@ -58,6 +58,7 @@ public final class AppUpdater {
     private static final String KEY_LAST_APP_CHECK = "app_upd_last";
     private static final String KEY_SKIP_APP = "app_upd_skip";
     private static final String KEY_DOWNLOAD_MIRROR = "app_upd_mirror";
+    private static final String KEY_AUTO_DISABLED = "app_upd_auto_disabled";
 
     /**
      * 下载线路：空前缀 = 直连 GitHub 官方地址；其余为第三方加速镜像
@@ -101,6 +102,8 @@ public final class AppUpdater {
     /** 静默检查（限频）。 */
     public static void checkSilently(final Activity act, final Listener l) {
         final Context ctx = act.getApplicationContext();
+        // 用户在升级弹窗点过「取消」后不再自动检查弹出，后续手动检查
+        if (prefs(ctx).getBoolean(KEY_AUTO_DISABLED, false)) return;
         long last = prefs(ctx).getLong(KEY_LAST_APP_CHECK, 0);
         if (System.currentTimeMillis() - last < CHECK_INTERVAL_MS) return;
         check(act, l, true);
@@ -239,6 +242,7 @@ public final class AppUpdater {
             sb.append('\n').append(body).append('\n');
         }
         sb.append("\n下载完成后会打开系统安装界面，点「安装」即可完成升级。");
+        sb.append("\n\n提示：点「取消」后将不再自动检查弹出更新，后续可在直播源设置里手动检查更新。");
         sb.append("\n\n选择下载线路（直连较慢时可换第三方加速，加速失败会自动改直连）：");
 
         // 自定义视图：说明文字 + 下载线路单选（记住上次选择）
@@ -295,7 +299,12 @@ public final class AppUpdater {
                         skip(act.getApplicationContext(), latest);
                     }
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        prefs(act.getApplicationContext()).edit()
+                                .putBoolean(KEY_AUTO_DISABLED, true).apply();
+                    }
+                })
                 .show();
     }
 

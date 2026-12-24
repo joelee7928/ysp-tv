@@ -131,13 +131,7 @@ public final class NodeRunner {
                         && !("app" + vc + "-node-upd").equals(v);
             } catch (Throwable ignored) {}
         }
-        if (!need && (!new File(dst, "bootstrap.mjs").exists()
-                || !new File(dst, "app.js").exists()
-                || !new File(dst, "node_modules").isDirectory())) {
-            bootLog(ctx, "code dir incomplete despite marker, re-extract");
-            need = true;
-        }
-        if (!need) { validateDataDir(ctx); return; }
+        if (!need) return;
 
         // 清掉旧代码目录（数据目录不动）
         deleteRecursively(dst);
@@ -241,54 +235,6 @@ public final class NodeRunner {
         return n;
     }
 
-    /** 数据目录里损坏的 JSON 会让 app.js 启动即抛错退出(rc=1)。逐个校验顶层
-     *  .json，损坏的改名 .bak 保留现场，服务用默认配置重建。 */
-    static void validateDataDir(Context ctx) {
-        File data = dataDir(ctx);
-        File[] fs = data.listFiles();
-        if (fs == null) return;
-        for (File f : fs) {
-            if (!f.isFile() || !f.getName().endsWith(".json") || f.length() == 0) continue;
-            try {
-                byte[] buf = new byte[(int) Math.min(f.length(), 4 * 1024 * 1024)];
-                FileInputStream in = new FileInputStream(f);
-                int off = 0, n;
-                while (off < buf.length && (n = in.read(buf, off, buf.length - off)) > 0) off += n;
-                in.close();
-                new org.json.JSONTokener(new String(buf, 0, off, "UTF-8")).nextValue();
-            } catch (Throwable e) {
-                File bak = new File(data, f.getName() + ".bak-" + System.currentTimeMillis());
-                bootLog(ctx, "corrupt data file " + f.getName() + " -> " + bak.getName() + " (" + e + ")");
-                if (!f.renameTo(bak)) f.delete();
-            }
-        }
-    }
-
-    /** Node 退出后 :iptv 进程必须跟着死，否则主进程永远等在 40%。
-     *  首次快速失败：备份整个数据目录、清空、写重试标记后自杀，
-     *  主进程收到断开后自动重启服务一次（干净数据重试）。 */
-    static void onNodeExit(Context ctx, int rc, long uptimeMs) {
-        bootLog(ctx, "node exited rc=" + rc + " uptimeMs=" + uptimeMs);
-        File retried = new File(ctx.getFilesDir(), "node-retried.txt");
-        if (rc != 0 && uptimeMs < 180000 && !retried.exists()) {
-            try {
-                writeMarker(retried, String.valueOf(System.currentTimeMillis()));
-                File data = dataDir(ctx);
-                File bak = new File(ctx.getFilesDir(),
-                        "iptv-data-bak-" + System.currentTimeMillis());
-                if (data.exists() && !data.renameTo(bak)) deleteRecursively(data);
-                // 代码目录也强制重解压，排除解压损坏
-                new File(codeDir(ctx), MARKER).delete();
-                writeMarker(new File(ctx.getFilesDir(), "node-retry-pending.txt"), "1");
-                bootLog(ctx, "first failure: data backed up to " + bak.getName()
-                        + ", requesting one clean retry");
-            } catch (Throwable e) {
-                bootLog(ctx, "retry prep failed: " + e);
-            }
-        }
-        android.os.Process.killProcess(android.os.Process.myPid());
-    }
-
     // ===================== 启动 Node =====================
 
     private static void launchNode(Context ctx) {
@@ -296,7 +242,6 @@ public final class NodeRunner {
         File code = codeDir(app);
         File data = dataDir(app);
         data.mkdirs();
-        validateDataDir(app);
 
         final RNNodeJsMobileModule mod = new RNNodeJsMobileModule();
         try {
@@ -328,10 +273,9 @@ public final class NodeRunner {
                                 new File(app.getFilesDir(), "node.log").getAbsolutePath(), true);
                     } catch (Throwable ignored) {}
                     bootLog(app, "calling startNodeWithArguments");
-                    long t0 = System.currentTimeMillis();
                     int rc = mod.startNodeWithArguments(args, modulesPath, true);
+                    bootLog(app, "node exited rc=" + rc);
                     Log.w(TAG, "node exited with " + rc);
-                    onNodeExit(app, rc, System.currentTimeMillis() - t0);
                 } catch (Throwable t) {
                     bootLog(app, "node crash: " + t);
                     Log.e(TAG, "node crash", t);

@@ -48,6 +48,7 @@ public final class Updater {
     private static final String PREFS = "ysp_tv_prefs";
     private static final String KEY_LAST_CHECK = "iptv_upd_last";
     private static final String KEY_SKIP_VERSION = "iptv_upd_skip";
+    private static final String KEY_AUTO_DISABLED = "iptv_upd_auto_disabled";
 
     private static final String RELEASE_API =
             "https://api.github.com/repos/akiralereal/iptv/releases/latest";
@@ -72,6 +73,8 @@ public final class Updater {
     /** 静默检查（限频 24h，跳过用户点过「忽略」的版本）。 */
     public static void checkSilently(final Activity act, final Listener l) {
         final Context ctx = act.getApplicationContext();
+        // 用户在升级弹窗点过「取消」后不再自动检查弹出，后续手动检查
+        if (prefs(ctx).getBoolean(KEY_AUTO_DISABLED, false)) return;
         long last = prefs(ctx).getLong(KEY_LAST_CHECK, 0);
         if (System.currentTimeMillis() - last < CHECK_INTERVAL_MS) return;
         checkNow(act, l, true);
@@ -381,6 +384,7 @@ public final class Updater {
             sb.append('\n').append(notes).append('\n');
         }
         sb.append("\n更新完成后需重启应用生效，用户配置不会丢失。");
+        sb.append("\n\n提示：点「取消」后将不再自动检查弹出更新，后续可在直播源设置里手动检查更新。");
 
         new AlertDialog.Builder(act)
                 .setTitle("直播源服务更新")
@@ -405,7 +409,12 @@ public final class Updater {
                         skipVersion(act.getApplicationContext(), latest);
                     }
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        prefs(act.getApplicationContext()).edit()
+                                .putBoolean(KEY_AUTO_DISABLED, true).apply();
+                    }
+                })
                 .show();
     }
 
