@@ -173,11 +173,27 @@ public class MainActivity extends Activity {
      * 或按返回键关闭。横屏（电视）左文案右二维码，竖屏（手机）上下排。
      */
     private void showStartupNotice(final Runnable after) {
+        if (getSharedPreferences("ysp_tv_prefs", MODE_PRIVATE)
+                .getBoolean("startup_notice_hidden", false)) {
+            if (after != null) after.run();
+            return;
+        }
+        showStartupNoticeForce(after);
+    }
+
+    /** 设置里重看开源说明（忽略不再提示）。 */
+    void showStartupNoticeForce(final Runnable after) {
         try {
             float density = getResources().getDisplayMetrics().density;
             int pad = (int) (20 * density);
             boolean landscape = getResources().getDisplayMetrics().widthPixels
                     > getResources().getDisplayMetrics().heightPixels;
+            // 字号/二维码按屏幕自适应：手机(小屏)小字，电视(大屏)大字
+            float swDp = Math.min(getResources().getDisplayMetrics().widthPixels,
+                    getResources().getDisplayMetrics().heightPixels) / density;
+            float scale = swDp >= 720 ? 1.0f : (swDp >= 600 ? 0.85f : 0.68f);
+            float textSp = (landscape ? 18 : 16) * scale;
+            float capSp = (landscape ? 16 : 14) * scale;
 
             LinearLayout layout = new LinearLayout(this);
             layout.setOrientation(landscape
@@ -190,7 +206,7 @@ public class MainActivity extends Activity {
                     + "所有资源均来源于网络收集，仅供学习交流使用。\n\n"
                     + "资源版权归原作者所有，如有侵权请联系删除。\n\n"
                     + "关注作者公众号获取更新与反馈。");
-            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, landscape ? 18 : 16);
+            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
             text.setLineSpacing(0, 1.15f);
             LinearLayout.LayoutParams textLp = landscape
                     ? new LinearLayout.LayoutParams(0,
@@ -205,7 +221,7 @@ public class MainActivity extends Activity {
             LinearLayout qrCol = new LinearLayout(this);
             qrCol.setOrientation(LinearLayout.VERTICAL);
             qrCol.setGravity(Gravity.CENTER_HORIZONTAL);
-            int qrSize = (int) ((landscape ? 250 : 220) * density);
+            int qrSize = (int) ((landscape ? 250 : 220) * scale * density);
             ImageView qr = new ImageView(this);
             qr.setImageResource(R.drawable.wechat_qr);
             qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -218,7 +234,7 @@ public class MainActivity extends Activity {
 
             TextView caption = new TextView(this);
             caption.setText("微信扫码关注公众号「折腾开源笔记」");
-            caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, landscape ? 16 : 14);
+            caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, capSp);
             caption.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -226,6 +242,10 @@ public class MainActivity extends Activity {
             capLp.topMargin = (int) (10 * density);
             qrCol.addView(caption, capLp);
 
+            final android.widget.CheckBox noMore = new android.widget.CheckBox(this);
+            noMore.setText("不再提示");
+            noMore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16 * scale);
+            qrCol.addView(noMore);
             layout.addView(qrCol, new LinearLayout.LayoutParams(
                     landscape ? ViewGroup.LayoutParams.WRAP_CONTENT
                             : ViewGroup.LayoutParams.MATCH_PARENT,
@@ -660,13 +680,15 @@ public class MainActivity extends Activity {
                     @Override public void run() {
                         if (isFinishing()) return;
                         if (fup) {
+                            new java.io.File(getFilesDir(), "node-retried.txt").delete();
                             showProgress(70, "服务已监听，正在加载频道…");
                             iptv.refresh(iptvListener);
                         } else if (fn < READY_MAX_TRIES) {
                             ui.postDelayed(() -> pollLocalReady(fn + 1), 3000);
                         } else {
+                            dismissProgress();
                             Toast.makeText(MainActivity.this,
-                                    "内置直播源服务未就绪，稍后在「直播源」页签手动刷新",
+                                    "内置直播源服务未就绪，可在直播源设置复制日志反馈",
                                     Toast.LENGTH_LONG).show();
                         }
                     }
@@ -1246,6 +1268,32 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { return "（读取失败）"; }
     }
 
+    private void dismissProgress() {
+        if (progressDialog != null) { progressDialog.dismiss(); progressDialog = null; }
+    }
+
+    /** 一键复制 node.log 尾部（设置页行），方便直接粘贴反馈。 */
+    private void copyNodeLogTail() {
+        String text;
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "node.log");
+            if (!f.exists() || f.length() == 0) { text = "暂无日志"; }
+            else {
+                long skip = Math.max(0, f.length() - 20000);
+                byte[] buf = new byte[(int) (f.length() - skip)];
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                long skipped = 0;
+                while (skipped < skip) skipped += in.skip(skip - skipped);
+                int off = 0, n;
+                while ((n = in.read(buf, off, buf.length - off)) > 0) off += n;
+                in.close();
+                text = new String(buf, 0, off, "UTF-8");
+            }
+        } catch (Throwable e) { text = "读取日志失败：" + e; }
+        copyToClipboard(text + "\n===== 系统退出记录 =====\n" + CrashGuard.lastExitInfo(this));
+        Toast.makeText(this, "日志尾部已复制", Toast.LENGTH_SHORT).show();
+    }
+
     private void showNodeLog() {
         String text;
         try {
@@ -1386,7 +1434,7 @@ public class MainActivity extends Activity {
 
         // —— 操作行 6：查看内置服务日志（Node 输出落盘，无 adb 时定位卡死）——
         TextView rowLog = new TextView(this);
-        rowLog.setText("查看内置服务日志");
+        rowLog.setText("查看内置服务日志（长按一键复制尾部）");
         rowLog.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         rowLog.setTextColor(0xFF7CD4FF);
         rowLog.setPadding(0, 0, 0, (int) (16 * d));
@@ -1396,6 +1444,21 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         rowLog.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showNodeLog(); }
+        });
+        rowLog.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) { copyNodeLogTail(); return true; }
+        });
+        TextView rowNotice = new TextView(this);
+        rowNotice.setText("重看开源说明");
+        rowNotice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        rowNotice.setTextColor(0xFF7CD4FF);
+        rowNotice.setPadding(0, 0, 0, (int) (16 * d));
+        makeFocusableRow(rowNotice);
+        box.addView(rowNotice, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        rowNotice.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showStartupNoticeForce(null); }
         });
 
         // —— 管理后台 + 局域网订阅（服务开启时才有意义）——
@@ -1459,6 +1522,7 @@ public class MainActivity extends Activity {
                 BuiltinService.setEnabled(MainActivity.this, !now);
                 dialog.dismiss();
                 if (!now) {
+                    new java.io.File(getFilesDir(), "node-retried.txt").delete();
                     showBootProgress = true;
                     showProgress(5, "正在启动服务进程…");
                     Toast.makeText(MainActivity.this,
