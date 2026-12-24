@@ -244,6 +244,20 @@ public class MainActivity extends Activity {
 
             final android.widget.CheckBox noMore = new android.widget.CheckBox(this);
             noMore.setText("不再提示");
+            noMore.setChecked(getSharedPreferences("ysp_tv_prefs", MODE_PRIVATE)
+                    .getBoolean("startup_notice_hidden", false));
+            // 勾选即落盘(commit同步写)，不能只等点「知道了」——
+            // 之前只读不写，勾了每次启动仍弹。
+            noMore.setOnCheckedChangeListener(
+                    new android.widget.CompoundButton.OnCheckedChangeListener() {
+                        @Override public void onCheckedChanged(
+                                android.widget.CompoundButton b, boolean checked) {
+                            getSharedPreferences("ysp_tv_prefs", MODE_PRIVATE)
+                                    .edit()
+                                    .putBoolean("startup_notice_hidden", checked)
+                                    .commit();
+                        }
+                    });
             noMore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16 * scale);
             qrCol.addView(noMore);
             layout.addView(qrCol, new LinearLayout.LayoutParams(
@@ -262,6 +276,11 @@ public class MainActivity extends Activity {
                     .setPositiveButton("知道了", null)
                     .setOnDismissListener(new DialogInterface.OnDismissListener() {
                         @Override public void onDismiss(DialogInterface d) {
+                            getSharedPreferences("ysp_tv_prefs", MODE_PRIVATE)
+                                    .edit()
+                                    .putBoolean("startup_notice_hidden",
+                                            noMore.isChecked())
+                                    .commit();
                             if (!done[0]) {
                                 done[0] = true;
                                 if (after != null) after.run();
